@@ -1,0 +1,242 @@
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Microsoft.Extensions.AI;
+using Polhem.AI.Apple.Interop;
+
+namespace Polhem.AI.Apple;
+
+/// <summary>
+/// An <see cref="IChatClient"/> for Apple's on-device Foundation Models, the model behind Apple Intelligence.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The model runs on the device, needs no key and sends nothing over the network. It needs macOS 26 or later on Apple
+/// Silicon with Apple Intelligence turned on; call <see cref="GetAvailability"/> before offering it, since on any other
+/// device every request fails with <see cref="AppleIntelligenceErrorKind.Unavailable"/>.
+/// </para>
+/// <para>
+/// Each request is independent: the whole conversation is sent every time, as with other <see cref="IChatClient"/>
+/// implementations. The model's context is small (see <see cref="GetContextSize"/>), so long conversations or documents
+/// fail with <see cref="AppleIntelligenceErrorKind.ContextSizeExceeded"/>.
+/// </para>
+/// <para>
+/// Only text is supported. System messages and <see cref="ChatOptions.Instructions"/> become the model's
+/// instructions; <see cref="ChatOptions.Temperature"/> and <see cref="ChatOptions.MaxOutputTokens"/> are passed on.
+/// Tools and JSON response formats throw <see cref="NotSupportedException"/>.
+/// </para>
+/// </remarks>
+public sealed class AppleIntelligenceChatClient : IChatClient
+{
+    private const string ProviderName = "apple";
+    private const string ModelId = "apple-on-device";
+
+    private readonly IAppleIntelligenceBridge _bridge;
+    private readonly ChatClientMetadata _metadata = new(ProviderName, defaultModelId: ModelId);
+
+    /// <summary>Initializes a new client for the system's on-device model.</summary>
+    public AppleIntelligenceChatClient()
+        : this(NativeAppleIntelligenceBridge.Instance)
+    {
+    }
+
+    internal AppleIntelligenceChatClient(IAppleIntelligenceBridge bridge)
+    {
+        _bridge = bridge;
+    }
+
+    /// <summary>Reports whether the on-device model can be used now.</summary>
+    /// <remarks>
+    /// The answer can change while the application runs, for example when the model finishes downloading or the user
+    /// turns Apple Intelligence on, so ask again rather than caching it.
+    /// </remarks>
+    /// <returns>Whether the model is available, or why not.</returns>
+    public AppleIntelligenceAvailability GetAvailability() => _bridge.GetAvailability() switch
+    {
+        BridgeAvailability.Available => AppleIntelligenceAvailability.Available,
+        BridgeAvailability.UnsupportedOperatingSystem => AppleIntelligenceAvailability.UnsupportedPlatform,
+        BridgeAvailability.DeviceNotEligible => AppleIntelligenceAvailability.DeviceNotEligible,
+        BridgeAvailability.AppleIntelligenceNotEnabled => AppleIntelligenceAvailability.AppleIntelligenceNotEnabled,
+        BridgeAvailability.ModelNotReady => AppleIntelligenceAvailability.ModelNotReady,
+        _ => AppleIntelligenceAvailability.Unknown,
+    };
+
+    /// <summary>Gets the size of the model's context, in tokens, which the conversation and the response share.</summary>
+    /// <returns>The context size, or 0 when the model is not available.</returns>
+    public int GetContextSize() => _bridge.GetContextSize();
+
+    /// <inheritdoc />
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        var request = CreateRequest(messages, options);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var texts = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        var status = BridgeStatus.Completed;
+        string? message = null;
+        var operation = _bridge.Respond(
+            request,
+            text => texts.Writer.TryWrite(text),
+            (doneStatus, doneMessage) =>
+            {
+                // Written before the channel completes, so the reader sees them once it has read everything.
+                status = doneStatus;
+                message = doneMessage;
+                texts.Writer.TryComplete();
+            });
+
+        var responseId = Guid.NewGuid().ToString("N");
+        var messageId = Guid.NewGuid().ToString("N");
+        var createdAt = DateTimeOffset.UtcNow;
+        var finished = false;
+        try
+        {
+            using (cancellationToken.Register(static state => ((IBridgeOperation)state!).Cancel(), operation))
+            {
+                // The token is not passed here: cancelling stops the model, which then completes the channel.
+                await foreach (var text in texts.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+                {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, text)
+                    {
+                        ResponseId = responseId,
+                        MessageId = messageId,
+                        CreatedAt = createdAt,
+                        ModelId = ModelId,
+                    };
+                }
+            }
+
+            finished = true;
+        }
+        finally
+        {
+            // The caller stopped reading early: the model has no one to answer, so it is stopped.
+            if (!finished)
+            {
+                operation.Cancel();
+            }
+        }
+
+        switch (status)
+        {
+            case BridgeStatus.Completed:
+                break;
+            case BridgeStatus.Cancelled:
+                throw new OperationCanceledException(cancellationToken);
+            default:
+                throw new AppleIntelligenceException(ToErrorKind(status), message ?? $"The on-device model failed ({status}).");
+        }
+
+        yield return new ChatResponseUpdate
+        {
+            Role = ChatRole.Assistant,
+            ResponseId = responseId,
+            MessageId = messageId,
+            CreatedAt = createdAt,
+            ModelId = ModelId,
+            FinishReason = ChatFinishReason.Stop,
+        };
+    }
+
+    /// <inheritdoc />
+    public object? GetService(Type serviceType, object? serviceKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        if (serviceKey is not null)
+        {
+            return null;
+        }
+
+        if (serviceType == typeof(ChatClientMetadata))
+        {
+            return _metadata;
+        }
+
+        return serviceType.IsInstanceOfType(this) ? this : null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        // Nothing to release: each request owns its native state and frees it when it ends.
+    }
+
+    internal static BridgeRequest CreateRequest(IEnumerable<ChatMessage> messages, ChatOptions? options)
+    {
+        if (options?.Tools is { Count: > 0 })
+        {
+            throw new NotSupportedException("The on-device model client does not support tools yet.");
+        }
+
+        if (options?.ResponseFormat is ChatResponseFormatJson)
+        {
+            throw new NotSupportedException("The on-device model client does not support JSON response formats yet.");
+        }
+
+        var instructions = new List<string>();
+        if (!string.IsNullOrWhiteSpace(options?.Instructions))
+        {
+            instructions.Add(options.Instructions);
+        }
+
+        var turns = new List<BridgeTurn>();
+        foreach (var message in messages)
+        {
+            var text = message.Text;
+            if (message.Role == ChatRole.System)
+            {
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    instructions.Add(text);
+                }
+            }
+            else if (message.Role == ChatRole.User || message.Role == ChatRole.Assistant)
+            {
+                // A message with no text, such as one that carried only usage or an image, has nothing the model can
+                // read, so it is left out.
+                if (!string.IsNullOrEmpty(text))
+                {
+                    turns.Add(new BridgeTurn(message.Role == ChatRole.User ? "user" : "assistant", text));
+                }
+            }
+            else
+            {
+                throw new NotSupportedException(
+                    $"The on-device model client does not support messages with the role '{message.Role}'.");
+            }
+        }
+
+        if (turns.Count == 0 || turns[^1].Role != "user")
+        {
+            throw new ArgumentException("The conversation must end with a user message that has text.", nameof(messages));
+        }
+
+        return new BridgeRequest(
+            instructions.Count == 0 ? null : string.Join("\n\n", instructions),
+            turns[..^1],
+            turns[^1].Text,
+            options?.Temperature,
+            options?.MaxOutputTokens);
+    }
+
+    private static AppleIntelligenceErrorKind ToErrorKind(BridgeStatus status) => status switch
+    {
+        BridgeStatus.Unavailable => AppleIntelligenceErrorKind.Unavailable,
+        BridgeStatus.ContextSizeExceeded => AppleIntelligenceErrorKind.ContextSizeExceeded,
+        BridgeStatus.GuardrailViolation => AppleIntelligenceErrorKind.GuardrailViolation,
+        BridgeStatus.UnsupportedLanguage => AppleIntelligenceErrorKind.UnsupportedLanguage,
+        BridgeStatus.RateLimited => AppleIntelligenceErrorKind.RateLimited,
+        BridgeStatus.Refusal => AppleIntelligenceErrorKind.Refusal,
+        _ => AppleIntelligenceErrorKind.Failed,
+    };
+}

@@ -1,0 +1,67 @@
+# Polhem.AI.Apple
+
+[English](README.md) | **繁體中文**
+
+[![Build CI](https://github.com/polhem-dev/polhem-ai-apple/actions/workflows/build-ci.yml/badge.svg)](https://github.com/polhem-dev/polhem-ai-apple/actions/workflows/build-ci.yml)
+
+Apple 裝置端 Foundation Models（Apple Intelligence 背後的模型）的
+[Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) `IChatClient` 實作。
+模型在裝置上執行：不需要金鑰、不需要伺服器，也不會把任何資料送上網路。
+
+Apple 只以 Swift API 提供這個模型，所以套件附帶一個小型原生橋接層
+（[native/AppleIntelligenceBridge.swift](native/AppleIntelligenceBridge.swift)），再透過 P/Invoke 呼叫。
+不需要 MAUI、不需要平台專屬的目標框架，也不需要本機伺服器：一般的 `net10.0` 應用程式（例如 Avalonia 桌面 app）就能使用。
+
+套件目前是 0.x：次版號仍可能變更 API。
+
+## 需求
+
+- Apple Silicon 上的 macOS 26 或更新版本，並開啟 Apple Intelligence、模型已下載完成。
+- 在其他環境中，套件仍可載入，並回報模型不可用。應用程式可以在所有平台參考它，只在能用的地方提供這個模型。
+
+## 範例
+
+```csharp
+using Microsoft.Extensions.AI;
+using Polhem.AI.Apple;
+
+using var client = new AppleIntelligenceChatClient();
+if (client.GetAvailability() != AppleIntelligenceAvailability.Available)
+{
+    return; // 改提供其他模型，或告訴使用者原因（未開啟、仍在下載…）。
+}
+
+await foreach (var update in client.GetStreamingResponseAsync(
+    [new(ChatRole.System, "請用繁體中文回答。"), new(ChatRole.User, "什麼是 Markdown？")]))
+{
+    Console.Write(update.Text);
+}
+```
+
+[samples/AppleIntelligenceConsole](samples/AppleIntelligenceConsole) 是一個在終端機裡對話的小程式，可以手動試用。
+
+## 支援範圍
+
+- 文字對話，串流或一次取得。每次請求都帶完整對話，與其他 `IChatClient` 實作相同。
+- system 訊息與 `ChatOptions.Instructions` 作為模型的指示；支援 `Temperature` 與 `MaxOutputTokens`。
+- 取消，會讓模型停止生成。
+- 失敗時擲出 `AppleIntelligenceException`，`Kind` 說明原因（超出 context、guardrail、不支援的語言…）。
+
+尚未支援：工具、結構化（JSON）輸出、圖片與 iOS。這些會擲出 `NotSupportedException`，不會被默默忽略。
+
+模型的 context 很小，`GetContextSize()` 以 token 數回報。請送選取範圍或摘要，而不是整份長文件。
+
+## 建置
+
+在 macOS 上，使用 [native/build.sh](native/build.sh) 指定的 Xcode：
+
+```bash
+dotnet build Polhem.AI.Apple.slnx --configuration Release
+dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
+```
+
+建置會自行編譯原生橋接層。在其他平台上程式庫仍可建置、測試也能執行，但無法打包。
+
+## 授權
+
+[MIT](LICENSE)

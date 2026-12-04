@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>A Microsoft.Extensions.AI IChatClient for Apple's on-device Foundation Models (Apple Intelligence), called through a small native bridge. macOS 26 or later on Apple Silicon; reports the model as unavailable elsewhere.</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The lowest version the package supports, not the newest: it becomes the minimum for every consumer. It matches
+         Polhem.Chat, so an application that uses both resolves one version. -->
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Polhem.AI.Apple.UnitTests" />
+  </ItemGroup>
+
+  <!--
+    The native bridge. native/build.sh builds it from native/AppleIntelligenceBridge.swift into obj/native, on macOS
+    only, whenever the source is newer than the library. Elsewhere there is no library, the package reports the model
+    as unavailable, and packing fails.
+
+    The package carries it under runtimes/osx-arm64/native, where .NET finds it for an application that references the
+    package. A project that references this project instead gets a copy next to its assembly.
+  -->
+  <PropertyGroup>
+    <_PaiNativeSource>$(MSBuildThisFileDirectory)../../native/AppleIntelligenceBridge.swift</_PaiNativeSource>
+    <_PaiNativeDirectory>$(MSBuildThisFileDirectory)obj/native</_PaiNativeDirectory>
+    <_PaiNativeLibrary>$(_PaiNativeDirectory)/libPolhemAppleIntelligence.dylib</_PaiNativeLibrary>
+  </PropertyGroup>
+
+  <Target Name="PaiBuildNative"
+          BeforeTargets="AssignTargetPaths"
+          Condition="$([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="$(_PaiNativeSource);$(MSBuildThisFileDirectory)../../native/build.sh"
+          Outputs="$(_PaiNativeLibrary)">
+    <Exec Command="&quot;$(MSBuildThisFileDirectory)../../native/build.sh&quot; &quot;$(_PaiNativeDirectory)&quot;" />
+  </Target>
+
+  <!-- Also before packing, which does not build when it runs with no-build. -->
+  <Target Name="PaiIncludeNative" BeforeTargets="AssignTargetPaths;_GetPackageFiles" AfterTargets="PaiBuildNative">
+    <ItemGroup Condition="Exists('$(_PaiNativeLibrary)')">
+      <None Include="$(_PaiNativeLibrary)" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+      <None Include="$(_PaiNativeLibrary)" Link="libPolhemAppleIntelligence.dylib" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PaiRequireNativeForPack" BeforeTargets="GenerateNuspec">
+    <Error Code="PAI9002"
+           Condition="!Exists('$(_PaiNativeLibrary)')"
+           Text="The native bridge $(_PaiNativeLibrary) is missing, so the package would not work on macOS. Pack on macOS with Xcode 27 or later, which builds it." />
+  </Target>
+
+</Project>

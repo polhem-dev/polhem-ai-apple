@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Polhem.AI.Apple/Polhem.AI.Apple.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/AppleIntelligenceConsole/AppleIntelligenceConsole.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Polhem.AI.Apple.UnitTests/Polhem.AI.Apple.UnitTests.csproj" />
+  </Folder>
+</Solution>

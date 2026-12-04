@@ -1,0 +1,26 @@
+<Project>
+
+  <!--
+    Dependency gate. The package may take only Microsoft.Extensions.AI.Abstractions, because every package reference
+    flows to every consumer. In particular it may not depend on the Polhem framework: the package is for any .NET
+    application.
+
+    Only references that flow to consumers count: a package with PrivateAssets="all" (SourceLink, analyzers) does not
+    appear in the nuspec.
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Polhem.AI.Apple'">
+    <_PolhemAiAllowedPackage Include="Microsoft.Extensions.AI.Abstractions" />
+  </ItemGroup>
+
+  <Target Name="PolhemAiDependencyGate" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_PolhemAiConsumerPackage Include="@(PackageReference)" Condition="'%(PackageReference.PrivateAssets)' != 'all'" />
+      <_PolhemAiConsumerPackage Remove="@(_PolhemAiAllowedPackage)" />
+      <_PolhemAiFramework Include="@(FrameworkReference)" Exclude="Microsoft.NETCore.App" />
+    </ItemGroup>
+    <Error Code="PAI9001"
+           Condition="'@(_PolhemAiConsumerPackage)' != '' or '@(_PolhemAiFramework)' != ''"
+           Text="$(MSBuildProjectName) may depend only on .NET and its own external packages (@(_PolhemAiAllowedPackage, ', ')), because every dependency flows to every consumer. Unexpected reference(s): @(_PolhemAiConsumerPackage, ', ')@(_PolhemAiFramework, ', '). If it is really needed, open an issue first." />
+  </Target>
+
+</Project>
