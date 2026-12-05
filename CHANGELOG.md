@@ -8,11 +8,14 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
-### Fixed
+## [0.3.0] - 2026-12-05
+
+Details: [docs/en/changelogs/0.3.0.md](docs/en/changelogs/0.3.0.md)
 
 - Every property of a schema is sent as required. An array of objects whose properties were all optional kept the
-  model generating without end, until macOS refused every model request for memory pressure. A
-  property that refers to a type through `$ref` stays as it was, and a parameter's default is no longer used.
+  model generating without end, until macOS refused every model request for memory pressure.
+- **Changed**: the model gives a value for every property, so a parameter's default is not used and a nullable value
+  is never null. A property that refers to a type through `$ref` keeps what the schema said.
 
 ## [0.2.0] - 2026-12-05
 
