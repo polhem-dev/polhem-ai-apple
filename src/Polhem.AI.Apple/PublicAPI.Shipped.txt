@@ -1,1 +1,27 @@
 #nullable enable
+Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.AppleIntelligenceNotEnabled = 3 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.Available = 0 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.DeviceNotEligible = 2 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.ModelNotReady = 4 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.Unknown = 5 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceAvailability.UnsupportedPlatform = 1 -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceChatClient
+Polhem.AI.Apple.AppleIntelligenceChatClient.AppleIntelligenceChatClient() -> void
+Polhem.AI.Apple.AppleIntelligenceChatClient.Dispose() -> void
+Polhem.AI.Apple.AppleIntelligenceChatClient.GetAvailability() -> Polhem.AI.Apple.AppleIntelligenceAvailability
+Polhem.AI.Apple.AppleIntelligenceChatClient.GetContextSize() -> int
+Polhem.AI.Apple.AppleIntelligenceChatClient.GetResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.AI.ChatResponse!>!
+Polhem.AI.Apple.AppleIntelligenceChatClient.GetService(System.Type! serviceType, object? serviceKey = null) -> object?
+Polhem.AI.Apple.AppleIntelligenceChatClient.GetStreamingResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Microsoft.Extensions.AI.ChatResponseUpdate!>!
+Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.ContextSizeExceeded = 2 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.Failed = 0 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.GuardrailViolation = 3 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.RateLimited = 5 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.Refusal = 6 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.Unavailable = 1 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.UnsupportedLanguage = 4 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceException
+Polhem.AI.Apple.AppleIntelligenceException.AppleIntelligenceException(Polhem.AI.Apple.AppleIntelligenceErrorKind kind, string! message) -> void
+Polhem.AI.Apple.AppleIntelligenceException.Kind.get -> Polhem.AI.Apple.AppleIntelligenceErrorKind
