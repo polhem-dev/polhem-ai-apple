@@ -8,6 +8,12 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+### Fixed
+
+- Every property of a schema is sent as required. An array of objects whose properties were all optional kept the
+  model generating without end, until macOS refused every model request for memory pressure. A
+  property that refers to a type through `$ref` stays as it was, and a parameter's default is no longer used.
+
 ## [0.2.0] - 2026-12-05
 
 Details: [docs/en/changelogs/0.2.0.md](docs/en/changelogs/0.2.0.md)

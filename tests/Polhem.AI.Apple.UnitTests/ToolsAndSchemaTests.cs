@@ -156,6 +156,46 @@ public class ToolsAndSchemaTests
         Assert.Equal(["count", "name", "either", "color", "owner"], prepared["x-order"]!.AsArray().Select(n => n!.GetValue<string>()));
     }
 
+    [Fact(DisplayName = "Every property of every object is required, in arrays and definitions too, except references")]
+    public void RequiresEveryProperty()
+    {
+        var prepared = JsonNode.Parse(FoundationModelsSchema.Prepare(JsonDocument.Parse("""
+            {
+              "type": "object",
+              "properties": {
+                "edits": { "type": "array", "items": { "type": "object", "properties": { "original": { "type": "string" }, "replacement": { "type": "string" } } } },
+                "owner": { "$ref": "#/$defs/Person" },
+                "note": { "type": "string" }
+              },
+              "required": ["edits"],
+              "$defs": { "Person": { "type": "object", "properties": { "name": { "type": ["string", "null"] } } } }
+            }
+            """).RootElement, "the test"))!;
+
+        static IEnumerable<string> Required(JsonNode node) => node["required"]!.AsArray().Select(n => n!.GetValue<string>());
+        Assert.Equal(["edits", "note"], Required(prepared));
+        Assert.Equal(["original", "replacement"], Required(prepared["properties"]!["edits"]!["items"]!));
+        Assert.Equal(["name"], Required(prepared["$defs"]!["Person"]!));
+    }
+
+    [Fact(DisplayName = "A property that refers to a schema keeps what the input said, so a type that refers to itself can end")]
+    public void KeepsReferencesAsGiven()
+    {
+        var schema = AIJsonUtilities.CreateJsonSchema(typeof(LinkedNode));
+        var prepared = JsonNode.Parse(FoundationModelsSchema.Prepare(schema, "the test"))!;
+
+        static IEnumerable<string> Required(JsonNode node) => node["required"]!.AsArray().Select(n => n!.GetValue<string>());
+        Assert.Equal(["value"], Required(prepared));
+        Assert.Equal(["value"], Required(prepared["properties"]!["next"]!));
+    }
+
+    private sealed class LinkedNode
+    {
+        public string Value { get; set; } = string.Empty;
+
+        public LinkedNode? Next { get; set; }
+    }
+
     [Theory(DisplayName = "What the framework cannot express is refused rather than guessed at")]
     [InlineData("""{"type":"object","properties":{"x":{"oneOf":[{"type":"string"},{"type":"integer"}]}}}""")]
     [InlineData("""{"type":"object","properties":{"x":{"allOf":[{"type":"string"}]}}}""")]

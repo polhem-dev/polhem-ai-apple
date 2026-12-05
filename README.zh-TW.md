@@ -53,7 +53,8 @@ await foreach (var update in client.GetStreamingResponseAsync(
 
 工具參數與回應格式的 schema，模型只讀 JSON Schema 的一部分：物件、字串、數字、布林、陣列、字串 enum、巢狀物件與可為 null 的值。
 多選一（`oneOf`、`allOf`、一個值有多種型別）與沒有型別的值會擲出 `NotSupportedException`；`pattern` 與 `minLength`
-這類限制不會強制。
+這類限制不會強制。每個屬性都以必填送出，因為選填屬性可能讓模型一直生成不停：模型會為每個屬性給值，所以參數的預設值不會用到，
+可為 null 的值也不會是 null。以 `$ref` 參照型別的屬性維持原樣，自我參照的型別才能結束。
 
 尚未支援：圖片與 iOS。這些會擲出 `NotSupportedException`，不會被默默忽略。
 

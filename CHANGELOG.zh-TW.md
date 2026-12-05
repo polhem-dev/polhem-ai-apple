@@ -8,6 +8,11 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+### 修正
+
+- schema 的每個屬性都以必填送出。屬性都是選填的物件陣列會讓模型一直生成不停，直到 macOS 以記憶體壓力拒絕所有模型請求。
+  以 `$ref` 參照型別的屬性維持原樣；參數的預設值不再用到。
+
 ## [0.2.0] - 2026-12-05
 
 明細：[docs/zh-TW/changelogs/0.2.0.md](docs/zh-TW/changelogs/0.2.0.md)

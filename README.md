@@ -59,7 +59,9 @@ await foreach (var update in client.GetStreamingResponseAsync(
 The model reads a subset of JSON Schema, for tool parameters and response formats alike: objects, strings, numbers,
 booleans, arrays, string enums, nested objects and nullable values. Alternatives (`oneOf`, `allOf`, a value of several
 types) and a value with no type throw `NotSupportedException`; `pattern` and limits such as `minLength` are not
-enforced.
+enforced. Every property is sent as required, because an optional one can keep the model generating without end: the
+model gives a value for each, so a parameter's default is not used and a nullable value is never null. A property that
+refers to a type through `$ref` stays as it was, so a type that refers to itself can end.
 
 Not yet: images, and iOS. They throw `NotSupportedException` rather than being ignored.
 
