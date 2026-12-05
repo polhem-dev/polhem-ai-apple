@@ -8,10 +8,13 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
-### 變更
+## [0.3.1] - 2026-12-05
+
+明細：[docs/zh-TW/changelogs/0.3.1.md](docs/zh-TW/changelogs/0.3.1.md)
 
 - `GetStreamingResponseAsync` 在呼叫當下就讀取對話與選項，遇到無法送出的（包括 null 的對話）就在那時擲出例外，
   而不是等到第一次讀取更新時。`GetResponseAsync` 仍回傳失敗的 task。
+- README：安裝、工具與結構化輸出的範例、發佈，以及如何用好小模型。
 
 ## [0.3.0] - 2026-12-05
 
