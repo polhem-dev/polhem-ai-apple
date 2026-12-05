@@ -14,6 +14,12 @@ namespace Polhem.AI.Apple.Interop;
 /// So a nullable type becomes its non-null type, <c>anyOf</c> and definitions get titles, <c>pattern</c> is dropped,
 /// and properties keep their order through <c>x-order</c> (the framework otherwise sorts them). What cannot be
 /// expressed throws <see cref="NotSupportedException"/> rather than being guessed at.
+/// <para>
+/// Every property of an object is made required, except one that refers to a schema through <c>$ref</c>, which keeps
+/// what the input said so that a nullable reference to its own type can end. On macOS 27.2 an array of objects whose properties were all optional
+/// kept the model generating without end, past the response's token limit, until the system's model service refused
+/// every request for memory pressure; with the properties required the same request finished in seconds.
+/// </para>
 /// </remarks>
 internal static class FoundationModelsSchema
 {
@@ -102,6 +108,16 @@ internal static class FoundationModelsSchema
                 node["x-order"] = new JsonArray([.. properties.Select(p => (JsonNode)JsonValue.Create(p.Key))]);
             }
 
+            // WARNING: an optional property can keep the model generating without end (see the remarks), so every
+            // property is required, as a nullable one already becomes its non-null type. One that refers to a schema
+            // keeps what the input said: a nullable reference back to its own type could otherwise never end.
+            var required = node["required"] is JsonArray listed
+                ? listed.Select(n => n?.GetValue<string>()).ToHashSet(StringComparer.Ordinal)
+                : [];
+            node["required"] = new JsonArray([.. properties
+                .Where(p => !Refers(p.Value) || required.Contains(p.Key))
+                .Select(p => (JsonNode)JsonValue.Create(p.Key))]);
+
             foreach (var (_, value) in properties)
             {
                 VisitChild(value, what, ref choices);
@@ -139,6 +155,13 @@ internal static class FoundationModelsSchema
             Visit(schema, what, ref choices);
         }
     }
+
+    private static bool Refers(JsonNode? schema) => schema switch
+    {
+        JsonObject o => o.Any(p => p.Key == "$ref" || Refers(p.Value)),
+        JsonArray a => a.Any(Refers),
+        _ => false,
+    };
 
     private static bool IsNull(JsonObject option) =>
         option.Count == 1 && option["type"] is JsonValue type && type.GetValueKind() == JsonValueKind.String && type.GetValue<string>() == "null";
