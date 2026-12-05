@@ -8,6 +8,10 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+Details: [docs/en/changelogs/0.2.0.md](docs/en/changelogs/0.2.0.md)
+
 - Tools: the model can call the functions in `ChatOptions.Tools`, which `UseFunctionInvocation()` runs as with any
   other client. Requiring a call needs macOS 27 or later.
 - Structured output: a `ChatResponseFormatJson` with a schema, including `GetResponseAsync<T>`.

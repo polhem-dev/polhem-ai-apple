@@ -8,6 +8,10 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+明細：[docs/zh-TW/changelogs/0.2.0.md](docs/zh-TW/changelogs/0.2.0.md)
+
 - 工具：模型可以呼叫 `ChatOptions.Tools` 中的函式，由 `UseFunctionInvocation()` 執行，與其他 client 相同。
   要求模型一定要呼叫需要 macOS 27 以上。
 - 結構化輸出：帶 schema 的 `ChatResponseFormatJson`，包括 `GetResponseAsync<T>`。
