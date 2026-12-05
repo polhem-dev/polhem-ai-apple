@@ -76,20 +76,25 @@ public sealed class AppleIntelligenceChatClient : IChatClient
     public int GetContextSize() => _bridge.GetContextSize();
 
     /// <inheritdoc />
-    public Task<ChatResponse> GetResponseAsync(
+    public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default) =>
-        GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken);
+        await GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        var request = CreateRequest(messages, options);
+        return StreamAsync(CreateRequest(messages, options), cancellationToken);
+    }
+
+    private async IAsyncEnumerable<ChatResponseUpdate> StreamAsync(
+        BridgeRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         var texts = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
@@ -138,7 +143,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             }
         }
 
-        IList<AIContent> calls = [];
+        List<AIContent> calls = [];
         switch (status)
         {
             case BridgeStatus.Completed:
@@ -214,65 +219,14 @@ public sealed class AppleIntelligenceChatClient : IChatClient
                 {
                     instructions.Add(message.Text);
                 }
-
-                continue;
             }
-
-            if (message.Role != ChatRole.User && message.Role != ChatRole.Assistant && message.Role != ChatRole.Tool)
+            else
             {
-                throw new NotSupportedException(
-                    $"The on-device model client does not support messages with the role '{message.Role}'.");
-            }
-
-            // A message with no text, such as one that carried only usage or an image, has nothing the model can read,
-            // so its text is left out.
-            if (message.Role != ChatRole.Tool && !string.IsNullOrEmpty(message.Text))
-            {
-                turns.Add(new BridgeTurn(message.Role == ChatRole.User ? BridgeTurn.User : BridgeTurn.Assistant, message.Text));
-            }
-
-            var calls = message.Contents.OfType<FunctionCallContent>().ToList();
-            if (calls.Count > 0)
-            {
-                foreach (var call in calls)
-                {
-                    callNames[call.CallId] = call.Name;
-                }
-
-                turns.Add(new BridgeTurn(BridgeTurn.ToolCalls, null, [.. calls.Select(c => new BridgeToolCall(c.CallId, c.Name, ArgumentsJson(c.Arguments)))]));
-            }
-
-            foreach (var result in message.Contents.OfType<FunctionResultContent>())
-            {
-                if (!callNames.TryGetValue(result.CallId, out var name))
-                {
-                    throw new ArgumentException(
-                        $"The result for the call '{result.CallId}' has no call of that id before it in the conversation.", nameof(messages));
-                }
-
-                turns.Add(new BridgeTurn(BridgeTurn.ToolOutput, ResultText(result.Result), CallId: result.CallId, ToolName: name));
+                AddTurns(message, turns, callNames);
             }
         }
 
-        string prompt;
-        IReadOnlyList<BridgeTurn> history;
-        if (turns.Count > 0 && turns[^1].Role == BridgeTurn.User)
-        {
-            prompt = turns[^1].Text!;
-            history = turns[..^1];
-        }
-        else if (turns.Count > 0 && turns[^1].Role == BridgeTurn.ToolOutput)
-        {
-            // The model goes on from the tools' results, with no new prompt.
-            prompt = string.Empty;
-            history = turns;
-        }
-        else
-        {
-            throw new ArgumentException(
-                "The conversation must end with a user message that has text, or with the results of tool calls.", nameof(messages));
-        }
-
+        var (prompt, history) = SplitPrompt(turns);
         return new BridgeRequest(
             instructions.Count == 0 ? null : string.Join("\n\n", instructions),
             history,
@@ -283,6 +237,57 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             tools,
             toolChoice);
     }
+
+    /// <summary>Adds what the model reads of a user, assistant or tool message to <paramref name="turns"/>.</summary>
+    private static void AddTurns(ChatMessage message, List<BridgeTurn> turns, Dictionary<string, string> callNames)
+    {
+        if (message.Role != ChatRole.User && message.Role != ChatRole.Assistant && message.Role != ChatRole.Tool)
+        {
+            throw new NotSupportedException(
+                $"The on-device model client does not support messages with the role '{message.Role}'.");
+        }
+
+        // A message with no text, such as one that carried only usage or an image, has nothing the model can read,
+        // so its text is left out.
+        if (message.Role != ChatRole.Tool && !string.IsNullOrEmpty(message.Text))
+        {
+            turns.Add(new BridgeTurn(message.Role == ChatRole.User ? BridgeTurn.User : BridgeTurn.Assistant, message.Text));
+        }
+
+        var calls = message.Contents.OfType<FunctionCallContent>().ToList();
+        if (calls.Count > 0)
+        {
+            foreach (var call in calls)
+            {
+                callNames[call.CallId] = call.Name;
+            }
+
+            turns.Add(new BridgeTurn(BridgeTurn.ToolCalls, null, [.. calls.Select(c => new BridgeToolCall(c.CallId, c.Name, ArgumentsJson(c.Arguments)))]));
+        }
+
+        foreach (var result in message.Contents.OfType<FunctionResultContent>())
+        {
+            if (!callNames.TryGetValue(result.CallId, out var name))
+            {
+                throw new ArgumentException(
+                    $"The result for the call '{result.CallId}' has no call of that id before it in the conversation.", "messages");
+            }
+
+            turns.Add(new BridgeTurn(BridgeTurn.ToolOutput, ResultText(result.Result), CallId: result.CallId, ToolName: name));
+        }
+    }
+
+    /// <summary>
+    /// Splits the turns into the prompt and the history before it: the last user message is the prompt, and after the
+    /// tools' results the model goes on with no new prompt.
+    /// </summary>
+    private static (string Prompt, IReadOnlyList<BridgeTurn> History) SplitPrompt(List<BridgeTurn> turns) => turns switch
+    {
+        [.., { Role: BridgeTurn.User } last] => (last.Text!, turns[..^1]),
+        [.., { Role: BridgeTurn.ToolOutput }] => (string.Empty, turns),
+        _ => throw new ArgumentException(
+            "The conversation must end with a user message that has text, or with the results of tool calls.", "messages"),
+    };
 
     private static (IReadOnlyList<BridgeTool>? Tools, string? Choice) CreateTools(ChatOptions? options)
     {
