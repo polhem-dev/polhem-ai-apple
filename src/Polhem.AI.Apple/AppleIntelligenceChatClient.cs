@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.AI;
 using Polhem.AI.Apple.Interop;
@@ -20,9 +21,19 @@ namespace Polhem.AI.Apple;
 /// fail with <see cref="AppleIntelligenceErrorKind.ContextSizeExceeded"/>.
 /// </para>
 /// <para>
-/// Only text is supported. System messages and <see cref="ChatOptions.Instructions"/> become the model's
+/// Text is supported, not images. System messages and <see cref="ChatOptions.Instructions"/> become the model's
 /// instructions; <see cref="ChatOptions.Temperature"/> and <see cref="ChatOptions.MaxOutputTokens"/> are passed on.
-/// Tools and JSON response formats throw <see cref="NotSupportedException"/>.
+/// </para>
+/// <para>
+/// Functions in <see cref="ChatOptions.Tools"/> are offered to the model. A response in which the model calls them
+/// ends with a <see cref="FunctionCallContent"/> for each call and <see cref="ChatFinishReason.ToolCalls"/>, for the
+/// caller to run them, as <c>FunctionInvokingChatClient</c> does; the next request carries the results. Requiring a
+/// tool call (<see cref="ChatToolMode.RequireAny"/> or a specific function) needs macOS 27 or later.
+/// </para>
+/// <para>
+/// A <see cref="ChatResponseFormatJson"/> with a schema makes the model answer with JSON that matches it, sent as one
+/// piece of text when the response is complete. The model reads a subset of JSON Schema; a schema it cannot follow,
+/// a JSON format without a schema, and tools other than functions throw <see cref="NotSupportedException"/>.
 /// </para>
 /// </remarks>
 public sealed class AppleIntelligenceChatClient : IChatClient
@@ -127,9 +138,13 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             }
         }
 
+        IList<AIContent> calls = [];
         switch (status)
         {
             case BridgeStatus.Completed:
+                break;
+            case BridgeStatus.ToolCalls:
+                calls = ToFunctionCalls(message);
                 break;
             case BridgeStatus.Cancelled:
                 throw new OperationCanceledException(cancellationToken);
@@ -140,11 +155,12 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         yield return new ChatResponseUpdate
         {
             Role = ChatRole.Assistant,
+            Contents = calls,
             ResponseId = responseId,
             MessageId = messageId,
             CreatedAt = createdAt,
             ModelId = ModelId,
-            FinishReason = ChatFinishReason.Stop,
+            FinishReason = calls.Count > 0 ? ChatFinishReason.ToolCalls : ChatFinishReason.Stop,
         };
     }
 
@@ -173,15 +189,14 @@ public sealed class AppleIntelligenceChatClient : IChatClient
 
     internal static BridgeRequest CreateRequest(IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
-        if (options?.Tools is { Count: > 0 })
+        var (tools, toolChoice) = CreateTools(options);
+        var schema = options?.ResponseFormat switch
         {
-            throw new NotSupportedException("The on-device model client does not support tools yet.");
-        }
-
-        if (options?.ResponseFormat is ChatResponseFormatJson)
-        {
-            throw new NotSupportedException("The on-device model client does not support JSON response formats yet.");
-        }
+            ChatResponseFormatJson { Schema: { } json } => FoundationModelsSchema.Prepare(json, "the response format"),
+            ChatResponseFormatJson => throw new NotSupportedException(
+                "The on-device model client needs a JSON schema for a JSON response format."),
+            _ => null,
+        };
 
         var instructions = new List<string>();
         if (!string.IsNullOrWhiteSpace(options?.Instructions))
@@ -190,44 +205,136 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         }
 
         var turns = new List<BridgeTurn>();
+        var callNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var message in messages)
         {
-            var text = message.Text;
             if (message.Role == ChatRole.System)
             {
-                if (!string.IsNullOrWhiteSpace(text))
+                if (!string.IsNullOrWhiteSpace(message.Text))
                 {
-                    instructions.Add(text);
+                    instructions.Add(message.Text);
                 }
+
+                continue;
             }
-            else if (message.Role == ChatRole.User || message.Role == ChatRole.Assistant)
-            {
-                // A message with no text, such as one that carried only usage or an image, has nothing the model can
-                // read, so it is left out.
-                if (!string.IsNullOrEmpty(text))
-                {
-                    turns.Add(new BridgeTurn(message.Role == ChatRole.User ? "user" : "assistant", text));
-                }
-            }
-            else
+
+            if (message.Role != ChatRole.User && message.Role != ChatRole.Assistant && message.Role != ChatRole.Tool)
             {
                 throw new NotSupportedException(
                     $"The on-device model client does not support messages with the role '{message.Role}'.");
             }
+
+            // A message with no text, such as one that carried only usage or an image, has nothing the model can read,
+            // so its text is left out.
+            if (message.Role != ChatRole.Tool && !string.IsNullOrEmpty(message.Text))
+            {
+                turns.Add(new BridgeTurn(message.Role == ChatRole.User ? BridgeTurn.User : BridgeTurn.Assistant, message.Text));
+            }
+
+            var calls = message.Contents.OfType<FunctionCallContent>().ToList();
+            if (calls.Count > 0)
+            {
+                foreach (var call in calls)
+                {
+                    callNames[call.CallId] = call.Name;
+                }
+
+                turns.Add(new BridgeTurn(BridgeTurn.ToolCalls, null, [.. calls.Select(c => new BridgeToolCall(c.CallId, c.Name, ArgumentsJson(c.Arguments)))]));
+            }
+
+            foreach (var result in message.Contents.OfType<FunctionResultContent>())
+            {
+                if (!callNames.TryGetValue(result.CallId, out var name))
+                {
+                    throw new ArgumentException(
+                        $"The result for the call '{result.CallId}' has no call of that id before it in the conversation.", nameof(messages));
+                }
+
+                turns.Add(new BridgeTurn(BridgeTurn.ToolOutput, ResultText(result.Result), CallId: result.CallId, ToolName: name));
+            }
         }
 
-        if (turns.Count == 0 || turns[^1].Role != "user")
+        string prompt;
+        IReadOnlyList<BridgeTurn> history;
+        if (turns.Count > 0 && turns[^1].Role == BridgeTurn.User)
         {
-            throw new ArgumentException("The conversation must end with a user message that has text.", nameof(messages));
+            prompt = turns[^1].Text!;
+            history = turns[..^1];
+        }
+        else if (turns.Count > 0 && turns[^1].Role == BridgeTurn.ToolOutput)
+        {
+            // The model goes on from the tools' results, with no new prompt.
+            prompt = string.Empty;
+            history = turns;
+        }
+        else
+        {
+            throw new ArgumentException(
+                "The conversation must end with a user message that has text, or with the results of tool calls.", nameof(messages));
         }
 
         return new BridgeRequest(
             instructions.Count == 0 ? null : string.Join("\n\n", instructions),
-            turns[..^1],
-            turns[^1].Text,
+            history,
+            prompt,
             options?.Temperature,
-            options?.MaxOutputTokens);
+            options?.MaxOutputTokens,
+            schema,
+            tools,
+            toolChoice);
     }
+
+    private static (IReadOnlyList<BridgeTool>? Tools, string? Choice) CreateTools(ChatOptions? options)
+    {
+        if (options?.Tools is not { Count: > 0 } offered || options.ToolMode is NoneChatToolMode)
+        {
+            return (null, null);
+        }
+
+        var functions = offered.Select(tool => tool as AIFunctionDeclaration ?? throw new NotSupportedException(
+            $"The on-device model client supports only functions as tools, not '{tool.Name}'.")).ToList();
+        string? choice = null;
+        if (options.ToolMode is RequiredChatToolMode required)
+        {
+            if (!OperatingSystem.IsMacOSVersionAtLeast(27))
+            {
+                throw new NotSupportedException("Requiring the on-device model to call a tool needs macOS 27 or later.");
+            }
+
+            choice = "required";
+            if (required.RequiredFunctionName is { } name)
+            {
+                // The framework can require a call but not of a given function, so only that function is offered.
+                functions = [functions.Find(f => string.Equals(f.Name, name, StringComparison.Ordinal))
+                    ?? throw new ArgumentException($"The required function '{name}' is not among the tools.", nameof(options))];
+            }
+        }
+
+        return ([.. functions.Select(f => new BridgeTool(
+            f.Name, f.Description, FoundationModelsSchema.Prepare(f.JsonSchema, $"the parameters of '{f.Name}'")))], choice);
+    }
+
+    private static string ArgumentsJson(IDictionary<string, object?>? arguments) =>
+        arguments is null ? "{}" : JsonSerializer.Serialize(arguments, AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(IDictionary<string, object?>)));
+
+    private static string ResultText(object? result) => result switch
+    {
+        null => string.Empty,
+        string text => text,
+        JsonElement element => element.GetRawText(),
+        _ => JsonSerializer.Serialize(result, AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(object))),
+    };
+
+    private static List<AIContent> ToFunctionCalls(string? message)
+    {
+        var calls = message is null ? null : JsonSerializer.Deserialize(message, BridgeJsonContext.Default.ListBridgeToolCall);
+        return [.. (calls ?? []).Select(call => FunctionCallContent.CreateFromParsedArguments(
+            call.Arguments, call.Id, call.Name, ParseArguments))];
+    }
+
+    private static Dictionary<string, object?>? ParseArguments(string json) =>
+        JsonSerializer.Deserialize(json, BridgeJsonContext.Default.DictionaryStringJsonElement)?
+            .ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.Ordinal);
 
     private static AppleIntelligenceErrorKind ToErrorKind(BridgeStatus status) => status switch
     {

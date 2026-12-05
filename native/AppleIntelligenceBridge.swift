@@ -5,7 +5,10 @@
 // src/Polhem.AI.Apple/Interop/NativeMethods.cs; the two must change together.
 //
 // Each request is stateless: .NET sends the whole conversation as JSON, and a new LanguageModelSession is built from a
-// transcript of it, which matches the contract of IChatClient. Generation runs in a Swift task and reports through
+// transcript of it, which matches the contract of IChatClient. Tools follow the same contract: the framework would run a
+// tool itself, inside the session, so each tool here only records the call and stops the response, which ends with
+// `toolCalls`. The caller runs the tools and sends the conversation again with their results, which the transcript
+// carries as tool calls and tool outputs. Generation runs in a Swift task and reports through
 // callbacks, so no thread waits on it, and the task can be cancelled through the handle `pai_respond` returns.
 //
 // The library is built for an older macOS than the framework needs, with FoundationModels weakly linked, so it loads on
@@ -38,20 +41,47 @@ private enum Status: Int32 {
     case invalidRequest = 6
     case rateLimited = 7
     case refusal = 8
+    // The model called tools: the message is a JSON array of the calls, each with an id, a name and its arguments.
+    case toolCalls = 10
     case failed = 99
 }
 
 private struct Request: Decodable {
+    struct Call: Codable {
+        let id: String
+        let name: String
+        // The arguments as a JSON object.
+        let arguments: String
+    }
+
+    // An earlier entry of the conversation. `role` is `user` or `assistant` with `text`, `toolCalls` with `calls`, or
+    // `toolOutput` with `callId`, `toolName` and `text`.
     struct Turn: Decodable {
         let role: String
-        let text: String
+        let text: String?
+        let calls: [Call]?
+        let callId: String?
+        let toolName: String?
+    }
+
+    struct ToolSpec: Decodable {
+        let name: String
+        let description: String
+        // The parameters as JSON Schema, in the form GenerationSchema decodes.
+        let parameters: String
     }
 
     let instructions: String?
     let history: [Turn]
+    // Empty when the conversation ends with tool outputs, for the model to go on from them.
     let prompt: String
     let temperature: Double?
     let maximumResponseTokens: Int?
+    // JSON Schema for a structured response, in the form GenerationSchema decodes.
+    let schema: String?
+    let tools: [ToolSpec]?
+    // `required` makes the model call one of the tools.
+    let toolChoice: String?
 }
 
 // The opaque .NET context pointer, carried into the generation task. .NET keeps the object it points to alive until
@@ -81,6 +111,46 @@ private final class Operation: @unchecked Sendable {
         let current = task
         lock.unlock()
         current?.cancel()
+    }
+}
+
+// The tool calls of one response. The framework may run several tools at once before the first one's error ends the
+// response, so every call is recorded here rather than read from that error.
+private final class CallRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: [Request.Call] = []
+
+    func record(_ name: String, _ arguments: String) {
+        lock.lock()
+        calls.append(Request.Call(id: "call_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(), name: name, arguments: arguments))
+        lock.unlock()
+    }
+
+    var all: [Request.Call] {
+        lock.lock()
+        defer { lock.unlock() }
+        return calls
+    }
+}
+
+// Thrown by a tool to stop the response at its call, so the caller can run the tool.
+private struct StopAtToolCall: Error {}
+
+// A tool of the caller's, described by its JSON Schema. The framework has no public id for a call, so the recorder
+// makes one.
+@available(macOS 26.0, iOS 26.0, *)
+private struct CallerTool: Tool {
+    typealias Arguments = GeneratedContent
+    typealias Output = String
+
+    let name: String
+    let description: String
+    let parameters: GenerationSchema
+    let recorder: CallRecorder
+
+    func call(arguments: GeneratedContent) async throws -> String {
+        recorder.record(name, arguments.jsonString)
+        throw StopAtToolCall()
     }
 }
 
@@ -173,25 +243,66 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         return
     }
 
-    let session = LanguageModelSession(model: model, transcript: makeTranscript(request))
-    let options = GenerationOptions(
+    let recorder = CallRecorder()
+    let session: LanguageModelSession
+    let schema: GenerationSchema?
+    do {
+        let tools = try (request.tools ?? []).map { spec in
+            CallerTool(name: spec.name, description: spec.description, parameters: try decodeSchema(spec.parameters), recorder: recorder)
+        }
+        schema = try request.schema.map(decodeSchema)
+        session = LanguageModelSession(
+            model: model,
+            tools: tools,
+            transcript: try makeTranscript(request, toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) }))
+    } catch {
+        finish(onDone, ctx, .invalidRequest, "The request could not be read: \(error.localizedDescription)")
+        return
+    }
+
+    var options = GenerationOptions(
         temperature: request.temperature,
         maximumResponseTokens: request.maximumResponseTokens)
+    if request.toolChoice == "required" {
+        guard #available(macOS 27.0, iOS 27.0, *) else {
+            finish(onDone, ctx, .invalidRequest, "Requiring a tool call needs macOS 27 or later.")
+            return
+        }
+        options.toolCallingMode = .required
+    }
 
-    // The stream yields the whole text so far each time, so only what is new since the last snapshot is sent.
-    var sent = ""
     do {
-        for try await snapshot in session.streamResponse(to: request.prompt, options: options) {
-            if Task.isCancelled { break }
-            let text = snapshot.content
-            // NOTE: A snapshot that does not extend what was sent (the framework revised earlier text) is skipped:
-            // text already sent cannot be taken back, so the next snapshot that extends it continues from there.
-            guard text.count > sent.count, text.hasPrefix(sent) else { continue }
-            send(onText, ctx, String(text.dropFirst(sent.count)))
-            sent = text
+        if let schema {
+            // NOTE: Each snapshot of a structured response is a whole JSON document, which need not extend the one
+            // before, so the response is sent once, complete.
+            let response = try await session.respond(to: request.prompt, schema: schema, options: options)
+            if !Task.isCancelled {
+                send(onText, ctx, response.content.jsonString)
+            }
+        } else {
+            // The stream yields the whole text so far each time, so only what is new since the last snapshot is sent.
+            var sent = ""
+            for try await snapshot in session.streamResponse(to: request.prompt, options: options) {
+                if Task.isCancelled { break }
+                let text = snapshot.content
+                // NOTE: A snapshot that does not extend what was sent (the framework revised earlier text) is
+                // skipped: text already sent cannot be taken back, so the next snapshot that extends it continues
+                // from there.
+                guard text.count > sent.count, text.hasPrefix(sent) else { continue }
+                send(onText, ctx, String(text.dropFirst(sent.count)))
+                sent = text
+            }
         }
     } catch is CancellationError {
         finish(onDone, ctx, .cancelled)
+        return
+    } catch let error as LanguageModelSession.ToolCallError where error.underlyingError is StopAtToolCall {
+        if Task.isCancelled {
+            finish(onDone, ctx, .cancelled)
+            return
+        }
+        let calls = (try? JSONEncoder().encode(recorder.all)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        finish(onDone, ctx, .toolCalls, calls)
         return
     } catch {
         let (status, message) = classify(error)
@@ -202,19 +313,32 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
 }
 
 @available(macOS 26.0, iOS 26.0, *)
-private func makeTranscript(_ request: Request) -> Transcript {
+private func decodeSchema(_ json: String) throws -> GenerationSchema {
+    try JSONDecoder().decode(GenerationSchema.self, from: Data(json.utf8))
+}
+
+@available(macOS 26.0, iOS 26.0, *)
+private func makeTranscript(_ request: Request, toolDefinitions: [Transcript.ToolDefinition]) throws -> Transcript {
     // NOTE: The transcript always starts with an instructions entry, empty when there are none, which is the shape a
     // session created with instructions has.
     var entries: [Transcript.Entry] = [
         .instructions(Transcript.Instructions(
             segments: [.text(Transcript.TextSegment(content: request.instructions ?? ""))],
-            toolDefinitions: []))
+            toolDefinitions: toolDefinitions))
     ]
     for turn in request.history {
-        let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: turn.text))]
-        if turn.role == "assistant" {
+        let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: turn.text ?? ""))]
+        switch turn.role {
+        case "assistant":
             entries.append(.response(Transcript.Response(assetIDs: [], segments: segments)))
-        } else {
+        case "toolCalls":
+            let calls = try (turn.calls ?? []).map { call in
+                Transcript.ToolCall(id: call.id, toolName: call.name, arguments: try GeneratedContent(json: call.arguments))
+            }
+            entries.append(.toolCalls(Transcript.ToolCalls(id: UUID().uuidString, calls)))
+        case "toolOutput":
+            entries.append(.toolOutput(Transcript.ToolOutput(id: turn.callId ?? "", toolName: turn.toolName ?? "", segments: segments)))
+        default:
             entries.append(.prompt(Transcript.Prompt(segments: segments)))
         }
     }

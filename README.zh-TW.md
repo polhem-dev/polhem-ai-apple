@@ -44,17 +44,25 @@ await foreach (var update in client.GetStreamingResponseAsync(
 
 - 文字對話，串流或一次取得。每次請求都帶完整對話，與其他 `IChatClient` 實作相同。
 - system 訊息與 `ChatOptions.Instructions` 作為模型的指示；支援 `Temperature` 與 `MaxOutputTokens`。
+- 工具：`ChatOptions.Tools` 中的函式。模型呼叫工具時，回應以每個呼叫的 `FunctionCallContent` 結束，
+  所以 `UseFunctionInvocation()` 會執行它們並把結果送回，與其他 client 相同。要求模型一定要呼叫
+  （`ChatToolMode.RequireAny` 或指定函式）需要 macOS 27 以上。
+- 結構化輸出：帶 schema 的 `ChatResponseFormatJson`，包括 `GetResponseAsync<T>`。JSON 在回應完成時一次送出。
 - 取消，會讓模型停止生成。
 - 失敗時擲出 `AppleIntelligenceException`，`Kind` 說明原因（超出 context、guardrail、不支援的語言…）。
 
-尚未支援：工具、結構化（JSON）輸出、圖片與 iOS。這些會擲出 `NotSupportedException`，不會被默默忽略。
+工具參數與回應格式的 schema，模型只讀 JSON Schema 的一部分：物件、字串、數字、布林、陣列、字串 enum、巢狀物件與可為 null 的值。
+多選一（`oneOf`、`allOf`、一個值有多種型別）與沒有型別的值會擲出 `NotSupportedException`；`pattern` 與 `minLength`
+這類限制不會強制。
+
+尚未支援：圖片與 iOS。這些會擲出 `NotSupportedException`，不會被默默忽略。
 
 模型的 context 很小，`GetContextSize()` 以 token 數回報。請送選取範圍或摘要，而不是整份長文件。
 
 ## 與 Microsoft.Maui.Essentials.AI 的差別
 
 微軟的 [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) 也為這個模型提供
-`IChatClient`，支援的功能更多，例如工具、結構化輸出與圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst
+`IChatClient`，支援的功能更多，例如圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst
 與 macOS 的目標框架（`net11.0-ios` 等），而且仍是預覽版。已經以這些目標框架建置的應用程式可以直接用它；本套件給一般的
 `net10.0` 應用程式使用。
 

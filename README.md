@@ -47,12 +47,21 @@ await foreach (var update in client.GetStreamingResponseAsync(
 - Text conversations, streamed or whole. Each request carries the whole conversation, as with other `IChatClient`
   implementations.
 - System messages and `ChatOptions.Instructions` as the model's instructions; `Temperature` and `MaxOutputTokens`.
+- Tools: functions in `ChatOptions.Tools`. A response in which the model calls them ends with a
+  `FunctionCallContent` for each call, so `UseFunctionInvocation()` runs them and sends the results back as with any
+  other client. Requiring a call (`ChatToolMode.RequireAny`, or one function) needs macOS 27 or later.
+- Structured output: a `ChatResponseFormatJson` with a schema, which includes `GetResponseAsync<T>`. The JSON arrives
+  in one piece once the response is complete.
 - Cancellation, which stops the model.
 - Failures as `AppleIntelligenceException`, whose `Kind` says what went wrong (context exceeded, guardrail, language
   not supported, ...).
 
-Not yet: tools, structured (JSON) output, images, and iOS. They throw `NotSupportedException` rather than being
-ignored.
+The model reads a subset of JSON Schema, for tool parameters and response formats alike: objects, strings, numbers,
+booleans, arrays, string enums, nested objects and nullable values. Alternatives (`oneOf`, `allOf`, a value of several
+types) and a value with no type throw `NotSupportedException`; `pattern` and limits such as `minLength` are not
+enforced.
+
+Not yet: images, and iOS. They throw `NotSupportedException` rather than being ignored.
 
 The model's context is small: `GetContextSize()` gives it in tokens. Send a selection or a summary rather than a long
 document.
@@ -60,7 +69,7 @@ document.
 ## Compared with Microsoft.Maui.Essentials.AI
 
 Microsoft's [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) also has an
-`IChatClient` for this model, with more of its features, such as tools, structured output and images. When this was
+`IChatClient` for this model, with more of its features, such as images. When this was
 written, it shipped its Apple client only for the iOS, Mac Catalyst and macOS target frameworks (`net11.0-ios` and the
 like), and only as a preview. An application that already targets one of those can use it; this package is for a plain
 `net10.0` application.
