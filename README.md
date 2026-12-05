@@ -57,6 +57,14 @@ ignored.
 The model's context is small: `GetContextSize()` gives it in tokens. Send a selection or a summary rather than a long
 document.
 
+## Compared with Microsoft.Maui.Essentials.AI
+
+Microsoft's [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) also has an
+`IChatClient` for this model, with more of its features, such as tools, structured output and images. When this was
+written, it shipped its Apple client only for the iOS, Mac Catalyst and macOS target frameworks (`net11.0-ios` and the
+like), and only as a preview. An application that already targets one of those can use it; this package is for a plain
+`net10.0` application.
+
 ## Build
 
 On macOS, with the Xcode that [native/build.sh](native/build.sh) names:

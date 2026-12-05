@@ -51,6 +51,13 @@ await foreach (var update in client.GetStreamingResponseAsync(
 
 模型的 context 很小，`GetContextSize()` 以 token 數回報。請送選取範圍或摘要，而不是整份長文件。
 
+## 與 Microsoft.Maui.Essentials.AI 的差別
+
+微軟的 [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) 也為這個模型提供
+`IChatClient`，支援的功能更多，例如工具、結構化輸出與圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst
+與 macOS 的目標框架（`net11.0-ios` 等），而且仍是預覽版。已經以這些目標框架建置的應用程式可以直接用它；本套件給一般的
+`net10.0` 應用程式使用。
+
 ## 建置
 
 在 macOS 上，使用 [native/build.sh](native/build.sh) 指定的 Xcode：
