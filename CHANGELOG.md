@@ -10,8 +10,9 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ### Changed
 
-- `GetStreamingResponseAsync` throws for a conversation or options it cannot send when it is called, rather than when
-  the updates are first read. `GetResponseAsync` still returns a failed task.
+- `GetStreamingResponseAsync` reads the conversation and options when it is called, and throws then for ones it cannot
+  send, a null conversation included, rather than when the updates are first read. `GetResponseAsync` still returns a
+  failed task.
 
 ## [0.3.0] - 2026-12-05
 

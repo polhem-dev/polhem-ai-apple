@@ -10,8 +10,8 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ### 變更
 
-- `GetStreamingResponseAsync` 遇到無法送出的對話或選項時，在呼叫當下就擲出例外，而不是等到第一次讀取更新時。
-  `GetResponseAsync` 仍回傳失敗的 task。
+- `GetStreamingResponseAsync` 在呼叫當下就讀取對話與選項，遇到無法送出的（包括 null 的對話）就在那時擲出例外，
+  而不是等到第一次讀取更新時。`GetResponseAsync` 仍回傳失敗的 task。
 
 ## [0.3.0] - 2026-12-05
 

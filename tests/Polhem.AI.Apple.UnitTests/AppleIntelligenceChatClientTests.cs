@@ -74,6 +74,17 @@ public class AppleIntelligenceChatClientTests
         Assert.Throws<ArgumentException>(() => AppleIntelligenceChatClient.CreateRequest([], null));
     }
 
+    [Fact(DisplayName = "Streaming rejects a conversation it cannot send when called, before any update is read")]
+    public async Task Streaming_RejectsWhenCalled()
+    {
+        using var client = new AppleIntelligenceChatClient(new ScriptedBridge("Hi"));
+
+        var error = Assert.Throws<ArgumentException>(() => client.GetStreamingResponseAsync([new(ChatRole.Assistant, "Hello")]));
+        Assert.Equal("messages", error.ParamName);
+        Assert.Throws<ArgumentNullException>(() => client.GetStreamingResponseAsync(null!));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetResponseAsync([new(ChatRole.Assistant, "Hello")]));
+    }
+
     [Fact(DisplayName = "Tools other than functions and a JSON format without a schema are not supported")]
     public void CreateRequest_RejectsUnsupported()
     {

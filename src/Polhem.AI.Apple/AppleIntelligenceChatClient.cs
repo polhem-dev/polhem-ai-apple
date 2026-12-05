@@ -222,11 +222,11 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             }
             else
             {
-                AddTurns(message, turns, callNames);
+                AddTurns(message, turns, callNames, nameof(messages));
             }
         }
 
-        var (prompt, history) = SplitPrompt(turns);
+        var (prompt, history) = SplitPrompt(turns, nameof(messages));
         return new BridgeRequest(
             instructions.Count == 0 ? null : string.Join("\n\n", instructions),
             history,
@@ -239,7 +239,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
     }
 
     /// <summary>Adds what the model reads of a user, assistant or tool message to <paramref name="turns"/>.</summary>
-    private static void AddTurns(ChatMessage message, List<BridgeTurn> turns, Dictionary<string, string> callNames)
+    private static void AddTurns(ChatMessage message, List<BridgeTurn> turns, Dictionary<string, string> callNames, string paramName)
     {
         if (message.Role != ChatRole.User && message.Role != ChatRole.Assistant && message.Role != ChatRole.Tool)
         {
@@ -270,7 +270,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             if (!callNames.TryGetValue(result.CallId, out var name))
             {
                 throw new ArgumentException(
-                    $"The result for the call '{result.CallId}' has no call of that id before it in the conversation.", "messages");
+                    $"The result for the call '{result.CallId}' has no call of that id before it in the conversation.", paramName);
             }
 
             turns.Add(new BridgeTurn(BridgeTurn.ToolOutput, ResultText(result.Result), CallId: result.CallId, ToolName: name));
@@ -281,12 +281,12 @@ public sealed class AppleIntelligenceChatClient : IChatClient
     /// Splits the turns into the prompt and the history before it: the last user message is the prompt, and after the
     /// tools' results the model goes on with no new prompt.
     /// </summary>
-    private static (string Prompt, IReadOnlyList<BridgeTurn> History) SplitPrompt(List<BridgeTurn> turns) => turns switch
+    private static (string Prompt, IReadOnlyList<BridgeTurn> History) SplitPrompt(List<BridgeTurn> turns, string paramName) => turns switch
     {
         [.., { Role: BridgeTurn.User } last] => (last.Text!, turns[..^1]),
         [.., { Role: BridgeTurn.ToolOutput }] => (string.Empty, turns),
         _ => throw new ArgumentException(
-            "The conversation must end with a user message that has text, or with the results of tool calls.", "messages"),
+            "The conversation must end with a user message that has text, or with the results of tool calls.", paramName),
     };
 
     private static (IReadOnlyList<BridgeTool>? Tools, string? Choice) CreateTools(ChatOptions? options)
