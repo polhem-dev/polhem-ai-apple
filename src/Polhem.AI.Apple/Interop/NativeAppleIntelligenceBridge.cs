@@ -97,7 +97,7 @@ internal sealed unsafe class NativeAppleIntelligenceBridge : IAppleIntelligenceB
     {
         private readonly Action<string> _onText;
         private readonly Action<BridgeStatus, string?> _onDone;
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
         private GCHandle _self;
         private nint _handle;
         private bool _completed;

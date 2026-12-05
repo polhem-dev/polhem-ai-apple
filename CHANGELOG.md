@@ -8,6 +8,12 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+### Changed
+
+- `GetStreamingResponseAsync` reads the conversation and options when it is called, and throws then for ones it cannot
+  send, a null conversation included, rather than when the updates are first read. `GetResponseAsync` still returns a
+  failed task.
+
 ## [0.3.0] - 2026-12-05
 
 Details: [docs/en/changelogs/0.3.0.md](docs/en/changelogs/0.3.0.md)
