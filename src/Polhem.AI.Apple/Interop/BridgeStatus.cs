@@ -15,5 +15,8 @@ internal enum BridgeStatus
     InvalidRequest = 6,
     RateLimited = 7,
     Refusal = 8,
+
+    /// <summary>The model called tools; the message is a JSON array of <see cref="BridgeToolCall"/>.</summary>
+    ToolCalls = 10,
     Failed = 99,
 }

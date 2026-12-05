@@ -74,16 +74,13 @@ public class AppleIntelligenceChatClientTests
         Assert.Throws<ArgumentException>(() => AppleIntelligenceChatClient.CreateRequest([], null));
     }
 
-    [Fact(DisplayName = "Tools, JSON responses and tool messages are not supported yet")]
+    [Fact(DisplayName = "Tools other than functions and a JSON format without a schema are not supported")]
     public void CreateRequest_RejectsUnsupported()
     {
-        var tool = AIFunctionFactory.Create(() => 42, "answer");
         Assert.Throws<NotSupportedException>(() => AppleIntelligenceChatClient.CreateRequest(
-            [new(ChatRole.User, "Hi")], new ChatOptions { Tools = [tool] }));
+            [new(ChatRole.User, "Hi")], new ChatOptions { Tools = [new HostedWebSearchTool()] }));
         Assert.Throws<NotSupportedException>(() => AppleIntelligenceChatClient.CreateRequest(
             [new(ChatRole.User, "Hi")], new ChatOptions { ResponseFormat = ChatResponseFormat.Json }));
-        Assert.Throws<NotSupportedException>(() => AppleIntelligenceChatClient.CreateRequest(
-            [new(ChatRole.User, "Hi"), new(ChatRole.Tool, "42")], null));
     }
 
     [Fact(DisplayName = "Streaming yields each piece of text as an assistant update of one response, then a stop")]
