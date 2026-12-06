@@ -8,6 +8,10 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-06
+
+明細：[docs/zh-TW/changelogs/0.3.3.md](docs/zh-TW/changelogs/0.3.3.md)
+
 - 帶工具的請求超出模型的 context 時，與不帶工具時一樣以 `AppleIntelligenceErrorKind.ContextSizeExceeded` 失敗。
   在 macOS 27.2 上，框架以一個未公開型別的錯誤回報這種情況，client 原本回報成 `Failed`。需要能計算 token 數的 macOS 26.4 以上。
 

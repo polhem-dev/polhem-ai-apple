@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- The single source of the package version. Only the projects under src/ are packed. -->
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
 
     <!-- Package metadata -->
     <Authors>Polhem contributors</Authors>

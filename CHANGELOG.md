@@ -8,6 +8,10 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-06
+
+Details: [docs/en/changelogs/0.3.3.md](docs/en/changelogs/0.3.3.md)
+
 - A request with tools that is too long for the model's context fails with
   `AppleIntelligenceErrorKind.ContextSizeExceeded`, as one without tools does. On macOS 27.2 the framework reports it
   with an error of a type it does not make public, which the client reported as `Failed`. Needs macOS 26.4 or later,
