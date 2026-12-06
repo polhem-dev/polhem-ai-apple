@@ -2,23 +2,49 @@
 
 [English](README.md) | **繁體中文**
 
+[![NuGet](https://img.shields.io/nuget/v/Polhem.AI.Apple.svg)](https://www.nuget.org/packages/Polhem.AI.Apple)
 [![Build CI](https://github.com/polhem-dev/polhem-ai-apple/actions/workflows/build-ci.yml/badge.svg)](https://github.com/polhem-dev/polhem-ai-apple/actions/workflows/build-ci.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=polhem-dev_polhem-ai-apple&metric=alert_status)](https://sonarcloud.io/project/overview?id=polhem-dev_polhem-ai-apple)
 [![Bugs](https://sonarcloud.io/api/project_badges/measure?project=polhem-dev_polhem-ai-apple&metric=bugs)](https://sonarcloud.io/project/overview?id=polhem-dev_polhem-ai-apple)
 [![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=polhem-dev_polhem-ai-apple&metric=vulnerabilities)](https://sonarcloud.io/project/overview?id=polhem-dev_polhem-ai-apple)
 [![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=polhem-dev_polhem-ai-apple&metric=code_smells)](https://sonarcloud.io/project/overview?id=polhem-dev_polhem-ai-apple)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=polhem-dev_polhem-ai-apple&metric=coverage)](https://sonarcloud.io/project/overview?id=polhem-dev_polhem-ai-apple)
-[![NuGet](https://img.shields.io/nuget/v/Polhem.AI.Apple.svg)](https://www.nuget.org/packages/Polhem.AI.Apple)
 
-Apple 裝置端 Foundation Models（Apple Intelligence 背後的模型）的
-[Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) `IChatClient` 實作。
-模型在裝置上執行：不需要金鑰、不需要伺服器，也不會把任何資料送上網路。
+透過標準的 [Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) `IChatClient`
+抽象，在任何 .NET 應用程式中使用 Apple 裝置端 Foundation Models（Apple Intelligence 背後的模型）。
+
+- **隱私且免費執行。** 模型在使用者的 Mac 上執行，不需要 API 金鑰、帳號或伺服器，也沒有按 token 計費，對話內容不會離開裝置。
+- **標準的 `IChatClient`。** 串流、工具呼叫、結構化輸出與 `ChatClientBuilder` 管線的用法和其他供應商相同，
+  要在這個模型與雲端模型之間切換，只差在建立哪個 client。
+- **不需要平台專屬的目標框架。** 一般的 `net10.0` 應用程式（例如 Avalonia 或主控台程式）就能使用，不需要 MAUI，也不需要本機伺服器。
+- **可在任何平台參考。** 在其他平台上套件仍可載入，並回報模型不可用；跨平台應用程式只需一份建置，在能執行的地方才提供這個模型。
+- **相容於 Trimming 與 Native AOT。**
 
 Apple 只以 Swift API 提供這個模型，所以套件附帶一個小型原生橋接層
 （[native/AppleIntelligenceBridge.swift](native/AppleIntelligenceBridge.swift)），再透過 P/Invoke 呼叫。
-不需要 MAUI、不需要平台專屬的目標框架，也不需要本機伺服器：一般的 `net10.0` 應用程式（例如 Avalonia 桌面 app）就能使用。
 
-套件目前是 0.x：次版號仍可能變更 API。
+## 目錄
+
+- [需求](#需求)
+- [安裝](#安裝)
+- [快速開始](#快速開始)
+- [使用方式](#使用方式)
+- [功能支援](#功能支援)
+- [用好小模型](#用好小模型)
+- [部署](#部署)
+- [與 Microsoft.Maui.Essentials.AI 的比較](#與-microsoftmauiessentialsai-的比較)
+- [版本](#版本)
+- [從原始碼建置](#從原始碼建置)
+- [授權](#授權)
+
+## 需求
+
+| | |
+|---|---|
+| .NET | .NET 10 以上 |
+| 執行模型 | Apple Silicon 上的 macOS 26 以上，已在「系統設定」開啟 Apple Intelligence，且模型已下載完成 |
+| 工具模式 `RequireAny` 或指定函式 | macOS 27 以上 |
+| 其他平台 | 套件可載入；`GetAvailability()` 回報模型無法使用的原因，請求則擲出 `AppleIntelligenceException` |
 
 ## 安裝
 
@@ -26,15 +52,7 @@ Apple 只以 Swift API 提供這個模型，所以套件附帶一個小型原生
 dotnet add package Polhem.AI.Apple
 ```
 
-## 需求
-
-- .NET 10。
-- Apple Silicon 上的 macOS 26 或更新版本，並開啟 Apple Intelligence、模型已下載完成。
-- 在其他環境中，套件仍可載入，並回報模型不可用。應用程式可以在所有平台參考它，只在能用的地方提供這個模型。
-
-## 範例
-
-串流的對話：
+## 快速開始
 
 ```csharp
 using Microsoft.Extensions.AI;
@@ -43,84 +61,175 @@ using Polhem.AI.Apple;
 using var client = new AppleIntelligenceChatClient();
 if (client.GetAvailability() != AppleIntelligenceAvailability.Available)
 {
-    return; // 改提供其他模型，或告訴使用者原因（未開啟、仍在下載…）。
+    Console.WriteLine("這台裝置無法使用 Apple Intelligence。");
+    return;
 }
 
 await foreach (var update in client.GetStreamingResponseAsync(
-    [new(ChatRole.System, "請用繁體中文回答。"), new(ChatRole.User, "什麼是 Markdown？")]))
+    [new(ChatRole.System, "請用繁體中文簡短回答。"), new(ChatRole.User, "什麼是 Markdown？")]))
 {
     Console.Write(update.Text);
 }
 ```
 
-工具，由 `UseFunctionInvocation()` 執行，與其他 client 相同：
+[samples/AppleIntelligenceConsole](samples/AppleIntelligenceConsole) 是一個在終端機裡對話的小程式，可以手動試用模型。
+
+## 使用方式
+
+### 檢查可用性
+
+模型能不能用取決於裝置與使用者的設定，而且在應用程式執行期間可能改變：模型可能剛下載完成，使用者也可能剛開啟 Apple Intelligence。
+請在要提供模型時呼叫 `GetAvailability()`，不要快取結果；模型無法使用時，告訴使用者該怎麼做：
 
 ```csharp
-using var apple = new AppleIntelligenceChatClient();
-using var client = apple.AsBuilder().UseFunctionInvocation().Build();
+string? reason = client.GetAvailability() switch
+{
+    AppleIntelligenceAvailability.Available => null,
+    AppleIntelligenceAvailability.AppleIntelligenceNotEnabled => "請在「系統設定」開啟 Apple Intelligence。",
+    AppleIntelligenceAvailability.ModelNotReady => "模型仍在下載中，請稍後再試。",
+    _ => "這台裝置無法執行 Apple Intelligence。",
+};
+```
 
-var weather = AIFunctionFactory.Create(
+### 工具呼叫
+
+`ChatOptions.Tools` 中的函式會提供給模型。模型呼叫工具時，回應以每個呼叫的 `FunctionCallContent` 結束，
+`UseFunctionInvocation()` 會執行它們並把結果送回，與其他 client 相同：
+
+```csharp
+using var client = new AppleIntelligenceChatClient()
+    .AsBuilder()
+    .UseFunctionInvocation()
+    .Build();
+
+var getWeather = AIFunctionFactory.Create(
     (string city) => $"Sunny and 31°C in {city}.", "get_weather", "Gets the current weather for a city.");
+
 var response = await client.GetResponseAsync(
-    "台北現在天氣如何？", new ChatOptions { Tools = [weather] });
+    "台北現在天氣如何？", new ChatOptions { Tools = [getWeather] });
 Console.WriteLine(response.Text);
 ```
 
-結構化輸出，直接取得型別：
+### 結構化輸出
+
+`GetResponseAsync<T>` 要求模型回傳符合 `T` 的 schema 的 JSON，並反序列化成 `T`：
 
 ```csharp
-var review = await client.GetResponseAsync<Review>("用一句話評論小說《沙丘》，並給 1 到 5 分。");
+var review = await client.GetResponseAsync<BookReview>("用一句話評論小說《沙丘》，並給 1 到 5 分。");
 Console.WriteLine($"{review.Result.Score}: {review.Result.Summary}");
 
-record Review(string Summary, int Score);
+record BookReview(string Summary, int Score);
 ```
 
-[samples/AppleIntelligenceConsole](samples/AppleIntelligenceConsole) 是一個在終端機裡對話的小程式，可以手動試用。
+JSON 在回應完成時一次送出，串流時也一樣。模型只讀 JSON Schema 的一部分，見 [JSON Schema 支援](#json-schema-支援)。
 
-## 支援範圍
+### 相依性注入
 
-- 文字對話，串流或一次取得。每次請求都帶完整對話，與其他 `IChatClient` 實作相同。
-- system 訊息與 `ChatOptions.Instructions` 作為模型的指示；支援 `Temperature` 與 `MaxOutputTokens`。
-- 工具：`ChatOptions.Tools` 中的函式。模型呼叫工具時，回應以每個呼叫的 `FunctionCallContent` 結束，
-  所以 `UseFunctionInvocation()` 會執行它們並把結果送回，與其他 client 相同。要求模型一定要呼叫
-  （`ChatToolMode.RequireAny` 或指定函式）需要 macOS 27 以上。
-- 結構化輸出：帶 schema 的 `ChatResponseFormatJson`，包括 `GetResponseAsync<T>`。JSON 在回應完成時一次送出。
-- 取消，會讓模型停止生成。
-- 失敗時擲出 `AppleIntelligenceException`，`Kind` 說明原因（超出 context、guardrail、不支援的語言…）。
+與其他 `IChatClient` 一樣註冊。`AddChatClient` 來自
+[Microsoft.Extensions.AI](https://www.nuget.org/packages/Microsoft.Extensions.AI) 套件：
+
+```csharp
+builder.Services
+    .AddChatClient(new AppleIntelligenceChatClient())
+    .UseFunctionInvocation();
+```
+
+要在無法使用 Apple Intelligence 的地方改用其他模型，在應用程式啟動時選擇 client：
+
+```csharp
+var apple = new AppleIntelligenceChatClient();
+IChatClient client = apple.GetAvailability() == AppleIntelligenceAvailability.Available
+    ? apple
+    : CreateCloudClient(); // 任何其他 IChatClient
+```
+
+### 錯誤處理
+
+請求失敗時擲出 `AppleIntelligenceException`，`Kind` 說明原因，應用程式可以據此給使用者有用的訊息：
+
+```csharp
+try
+{
+    var response = await client.GetResponseAsync(messages);
+}
+catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKind.ContextSizeExceeded)
+{
+    // 少送一點：送選取範圍或摘要，而不是整份文件。
+}
+catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKind.GuardrailViolation)
+{
+    // 系統的安全防護擋下了提示或回應。
+}
+```
+
+所有種類見 `AppleIntelligenceErrorKind`。取消 token 會讓模型停止生成，並擲出 `OperationCanceledException`。
+
+## 功能支援
+
+| 功能 | 支援 |
+|------|------|
+| 文字對話，串流或一次取得 | ✅ 每次請求都帶完整對話，與其他 `IChatClient` 實作相同 |
+| system 訊息與 `ChatOptions.Instructions` | ✅ 作為模型的指示 |
+| `Temperature`、`MaxOutputTokens` | ✅ |
+| 工具（`ChatOptions.Tools` 中的 `AIFunction`） | ✅ `ChatToolMode.RequireAny` 或指定函式需要 macOS 27 以上 |
+| 結構化輸出（帶 schema 的 `ChatResponseFormatJson`、`GetResponseAsync<T>`） | ✅ JSON Schema 的子集 |
+| 取消 | ✅ 讓模型停止生成 |
+| 以 `GetService` 取得 `ChatClientMetadata` | ✅ 供應商 `apple`，模型 `apple-on-device` |
+| 圖片與其他非文字內容 | ❌ 擲出 `NotSupportedException` |
+| 不帶 schema 的 JSON 輸出、函式以外的工具 | ❌ 擲出 `NotSupportedException` |
+| iOS | ❌ 尚未支援：回報模型不可用 |
+
+client 無法送給模型的內容會擲出 `NotSupportedException`，不會被默默丟掉。
+
+### JSON Schema 支援
 
 工具參數與回應格式都是 JSON Schema，模型只讀其中一部分：
 
-- **支援**：物件、字串、數字、布林、陣列、字串 enum、巢狀物件與參照定義。可為 null 的型別以它的非 null 型別送出。
-- **擲出 `NotSupportedException`**：多選一（`oneOf`、`allOf`、一個值有多種型別）與沒有型別的值。`pattern` 與 `minLength`
-  這類限制不會強制。
-- **每個屬性都以必填送出**，因為選填屬性可能讓模型一直生成不停。模型會為每個屬性給值，所以參數的預設值不會用到，可為 null
-  的值也不會是 null；需要「可以不給」的值時，改為接受空值。以 `$ref` 參照型別的屬性維持 schema 原本的設定，自我參照的型別才能結束。
-
-尚未支援：圖片與 iOS。這些會擲出 `NotSupportedException`，不會被默默忽略。
+- **支援：** 物件、字串、數字、布林、陣列、字串 enum、巢狀物件與參照定義。可為 null 的型別以它的非 null 型別送出。
+- **不支援**，擲出 `NotSupportedException`：多選一（`oneOf`、`allOf`、一個值有多種型別）與沒有型別的值。
+- **忽略：** `pattern` 與 `minLength` 這類限制，模型不受它們約束。
+- **每個屬性都以必填送出，** 因為選填屬性可能讓模型一直生成不停。模型會為每個屬性給值，所以參數的預設值不會用到，
+  可為 null 的值也不會是 null；需要「可以不給」的值時，改為接受空值。以 `$ref` 參照型別的屬性維持 schema 原本的設定，
+  自我參照的型別才能結束。
 
 ## 用好小模型
 
-模型很小，context 也小：`GetContextSize()` 以 token 數回報。
+裝置端模型很小，context 也小，對話與回應共用同一個 context。`GetContextSize()` 以 token 數回報它的大小。
 
-- 送選取範圍或摘要，而不是整份長文件。放不下的請求會以 `AppleIntelligenceErrorKind.ContextSizeExceeded` 失敗。
-- 工具要少，名稱與說明要清楚。模型有時該呼叫工具時，卻直接用文字回答。
-- 讓使用者確認模型做了什麼，不要直接相信它的回覆，例如修改只是提出，它卻說已經接受。
-- 適合短小的工作：摘要、針對文字的提問、小範圍修改、擷取幾個欄位。
+- **少送一點。** 送選取範圍或摘要，而不是整份長文件。放不下的請求會以 `AppleIntelligenceErrorKind.ContextSizeExceeded` 失敗。
+- **工具要少，** 名稱與說明要清楚。模型有時該呼叫工具時，卻直接用文字回答。
+- **讓使用者確認，不要直接相信。** 讓使用者檢查模型實際做了什麼，而不是依賴它的說法：例如修改只是提出，它卻可能說已經接受。
+- **挑適合的工作：** 摘要、針對文字的提問、短篇改寫、擷取幾個欄位。
 
-## 發佈
+## 部署
 
-套件的原生橋接層 `libPolhemAppleIntelligence.dylib` 是 `osx-arm64` 版。單一檔案發佈（`PublishSingleFile`）不會把它包進執行檔，
-而是另一個檔案，必須和執行檔放在一起，例如 `.app` 的 `Contents/MacOS` 資料夾。少了它，請求會擲出
-`AppleIntelligenceException`，說明無法載入原生橋接層。要把它包進執行檔，發佈時加上 `-p:IncludeNativeLibrariesForSelfExtract=true`。
+原生橋接層 `libPolhemAppleIntelligence.dylib` 放在套件的 `runtimes/osx-arm64/native` 下，應用程式執行時由 .NET 找到它，
+發佈時也會一併複製。
 
-## 與 Microsoft.Maui.Essentials.AI 的差別
+單一檔案發佈（`PublishSingleFile`）會把它留成獨立的檔案，必須和執行檔放在一起，例如 `.app` 的 `Contents/MacOS` 資料夾。
+少了它，`GetAvailability()` 回報 `UnsupportedPlatform`，請求則以 `AppleIntelligenceErrorKind.Unavailable` 失敗。
+要把它包進執行檔，發佈時加上 `-p:IncludeNativeLibrariesForSelfExtract=true`。
+
+## 與 Microsoft.Maui.Essentials.AI 的比較
 
 微軟的 [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) 也為這個模型提供
-`IChatClient`，支援的功能更多，例如圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst
-與 macOS 的目標框架（`net11.0-ios` 等），而且仍是預覽版。已經以這些目標框架建置的應用程式可以直接用它；本套件給一般的
-`net10.0` 應用程式使用。
+`IChatClient`，涵蓋的功能更多，例如圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst 與 macOS 的目標框架
+（`net11.0-ios` 等），而且仍是預覽版。
 
-## 建置
+| | Polhem.AI.Apple | Microsoft.Maui.Essentials.AI |
+|---|---|---|
+| 目標框架 | `net10.0` | 平台目標框架（`net11.0-ios`、`net11.0-macos`…） |
+| 可用於 Avalonia、主控台等非 MAUI 應用程式 | ✅ | 僅限以這些目標框架建置的應用程式 |
+| 圖片 | ❌ | ✅ |
+| iOS | ❌ | ✅ |
+
+已經以這些目標框架建置的應用程式可以直接用微軟的套件；本套件給一般的 `net10.0` 應用程式使用。
+
+## 版本
+
+套件依循[語意化版本](https://semver.org/lang/zh-TW/)。目前是 0.x，次版號仍可能變更 API；[CHANGELOG](CHANGELOG.zh-TW.md) 會註明。
+
+## 從原始碼建置
 
 在 macOS 上，使用 [native/build.sh](native/build.sh) 指定的 Xcode：
 
@@ -130,6 +239,8 @@ dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
 ```
 
 建置會自行編譯原生橋接層。在其他平台上程式庫仍可建置、測試也能執行，但無法打包。
+
+歡迎提出 issue 與 pull request，請參考 polhem-dev 的[貢獻指南](https://github.com/polhem-dev/.github/blob/main/CONTRIBUTING.md)。
 
 ## 授權
 

@@ -8,6 +8,9 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+- 重寫 nuget.org 頁面與 repo 的 README：特色、需求、可用性檢查、相依性注入、錯誤處理、功能支援表、部署，以及與
+  Microsoft.Maui.Essentials.AI 的比較。套件 README 不再誤寫為不支援工具與結構化輸出。
+
 ## [0.3.3] - 2026-12-06
 
 明細：[docs/zh-TW/changelogs/0.3.3.md](docs/zh-TW/changelogs/0.3.3.md)
