@@ -8,6 +8,10 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-06
+
+Details: [docs/en/changelogs/0.3.2.md](docs/en/changelogs/0.3.2.md)
+
 - A response that ends with tool calls recorded reports them, however it ended. A response stops at a tool call
   because the framework ends it when a tool throws, which it does not promise; if it went on instead, the calls would
   have been dropped without a word.
