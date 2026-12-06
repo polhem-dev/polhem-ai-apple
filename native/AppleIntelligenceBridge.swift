@@ -7,8 +7,8 @@
 // Each request is stateless: .NET sends the whole conversation as JSON, and a new LanguageModelSession is built from a
 // transcript of it, which matches the contract of IChatClient. Tools follow the same contract: the framework would run a
 // tool itself, inside the session, so each tool here only records the call and stops the response, which ends with
-// `toolCalls`. The caller runs the tools and sends the conversation again with their results, which the transcript
-// carries as tool calls and tool outputs. Generation runs in a Swift task and reports through
+// `toolCalls`, as does any response that ends with calls recorded. The caller runs the tools and sends the
+// conversation again with their results, which the transcript carries as tool calls and tool outputs. Generation runs in a Swift task and reports through
 // callbacks, so no thread waits on it, and the task can be cancelled through the handle `pai_respond` returns.
 //
 // The library is built for an older macOS than the framework needs, with FoundationModels weakly linked, so it loads on
@@ -301,15 +301,30 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
             finish(onDone, ctx, .cancelled)
             return
         }
-        let calls = (try? JSONEncoder().encode(recorder.all)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        finish(onDone, ctx, .toolCalls, calls)
+        finish(onDone, ctx, .toolCalls, encodeCalls(recorder.all))
         return
     } catch {
         let (status, message) = classify(error)
         finish(onDone, ctx, Task.isCancelled ? .cancelled : status, message)
         return
     }
-    finish(onDone, ctx, Task.isCancelled ? .cancelled : .completed)
+    if Task.isCancelled {
+        finish(onDone, ctx, .cancelled)
+        return
+    }
+    // IMPORTANT: Stopping at a tool call relies on the framework ending the response when a tool throws, which it
+    // does today but does not promise. Were it to hand the error to the model and let it go on, the response would
+    // complete with calls recorded that nobody runs, so recorded calls are reported whenever the response ends.
+    let calls = recorder.all
+    if !calls.isEmpty {
+        finish(onDone, ctx, .toolCalls, encodeCalls(calls))
+        return
+    }
+    finish(onDone, ctx, .completed)
+}
+
+private func encodeCalls(_ calls: [Request.Call]) -> String {
+    (try? JSONEncoder().encode(calls)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
 }
 
 @available(macOS 26.0, iOS 26.0, *)
