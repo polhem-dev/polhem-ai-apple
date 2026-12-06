@@ -244,6 +244,7 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
     }
 
     let recorder = CallRecorder()
+    let transcript: Transcript
     let session: LanguageModelSession
     let schema: GenerationSchema?
     do {
@@ -251,10 +252,8 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
             CallerTool(name: spec.name, description: spec.description, parameters: try decodeSchema(spec.parameters), recorder: recorder)
         }
         schema = try request.schema.map(decodeSchema)
-        session = LanguageModelSession(
-            model: model,
-            tools: tools,
-            transcript: try makeTranscript(request, toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) }))
+        transcript = try makeTranscript(request, toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) })
+        session = LanguageModelSession(model: model, tools: tools, transcript: transcript)
     } catch {
         finish(onDone, ctx, .invalidRequest, "The request could not be read: \(error.localizedDescription)")
         return
@@ -271,6 +270,8 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         options.toolCallingMode = .required
     }
 
+    // The text sent so far, which a failure is weighed with to tell whether the context ran out.
+    var sent = ""
     do {
         if let schema {
             // NOTE: Each snapshot of a structured response is a whole JSON document, which need not extend the one
@@ -281,7 +282,6 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
             }
         } else {
             // The stream yields the whole text so far each time, so only what is new since the last snapshot is sent.
-            var sent = ""
             for try await snapshot in session.streamResponse(to: request.prompt, options: options) {
                 if Task.isCancelled { break }
                 let text = snapshot.content
@@ -304,7 +304,10 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         finish(onDone, ctx, .toolCalls, encodeCalls(recorder.all))
         return
     } catch {
-        let (status, message) = classify(error)
+        var (status, message) = classify(error)
+        if status == .failed, !Task.isCancelled, await fillsContext(model, transcript, request.prompt, sent) {
+            status = .contextSizeExceeded
+        }
         finish(onDone, ctx, Task.isCancelled ? .cancelled : status, message)
         return
     }
@@ -321,6 +324,29 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         return
     }
     finish(onDone, ctx, .completed)
+}
+
+// How far under the context size a failed request may count and still be taken for one that ran out of context.
+// Counting the entries leaves out the tokens that join them: a response cut off by the context counted 8,177 and
+// 8,184 of 8,192 on macOS 27.2.
+private let contextMargin = 128
+
+/// Whether the request, with the response so far, fills the model's context.
+///
+/// On macOS 27.2, a request with tools that is too long fails with an error of a type the framework does not make
+/// public, rather than `LanguageModelError.contextSizeExceeded`, so a failure the bridge cannot classify is weighed
+/// against the context size with the public token count. Before macOS 26.4, which has no token count, it stays a
+/// failure.
+@available(macOS 26.0, iOS 26.0, *)
+private func fillsContext(_ model: SystemLanguageModel, _ transcript: Transcript, _ prompt: String, _ response: String) async -> Bool {
+    guard #available(macOS 26.4, iOS 26.4, *) else { return false }
+    var entries = Array(transcript)
+    entries.append(.prompt(Transcript.Prompt(segments: [.text(Transcript.TextSegment(content: prompt))])))
+    if !response.isEmpty {
+        entries.append(.response(Transcript.Response(assetIDs: [], segments: [.text(Transcript.TextSegment(content: response))])))
+    }
+    guard let used = try? await model.tokenCount(for: entries) else { return false }
+    return used >= model.contextSize - contextMargin
 }
 
 private func encodeCalls(_ calls: [Request.Call]) -> String {
