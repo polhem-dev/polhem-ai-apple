@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.AI;
@@ -21,8 +22,16 @@ namespace Polhem.AI.Apple;
 /// fail with <see cref="AppleIntelligenceErrorKind.ContextSizeExceeded"/>.
 /// </para>
 /// <para>
-/// Text is supported, not images. System messages and <see cref="ChatOptions.Instructions"/> become the model's
-/// instructions; <see cref="ChatOptions.Temperature"/> and <see cref="ChatOptions.MaxOutputTokens"/> are passed on.
+/// System messages and <see cref="ChatOptions.Instructions"/> become the model's instructions;
+/// <see cref="ChatOptions.Temperature"/> and <see cref="ChatOptions.MaxOutputTokens"/> are passed on.
+/// </para>
+/// <para>
+/// User messages may carry files as <see cref="DataContent"/>. Pictures (<c>image/*</c>) go to the model as pictures,
+/// which needs macOS 27 or later (see <see cref="SupportsImages"/>). Text files (<c>text/*</c> and
+/// <c>application/json</c>) are read as UTF-8 and sent as text, each wrapped in a <c>file</c> element that gives its
+/// name, in the place the content has in the message. The model reads no other files, so other types, and pictures
+/// given by URL (<see cref="UriContent"/>), throw <see cref="NotSupportedException"/>. Files in other messages are
+/// left out.
 /// </para>
 /// <para>
 /// Functions in <see cref="ChatOptions.Tools"/> are offered to the model. A response in which the model calls them
@@ -40,6 +49,8 @@ public sealed class AppleIntelligenceChatClient : IChatClient
 {
     private const string ProviderName = "apple";
     private const string ModelId = "apple-on-device";
+
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly IAppleIntelligenceBridge _bridge;
     private readonly ChatClientMetadata _metadata = new(ProviderName, defaultModelId: ModelId);
@@ -71,6 +82,15 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         _ => AppleIntelligenceAvailability.Unknown,
     };
 
+    /// <summary>Reports whether the model reads pictures in user messages.</summary>
+    /// <remarks>
+    /// Pictures need macOS 27 or later and a model that can see them. Like <see cref="GetAvailability"/>, the answer can
+    /// change while the application runs, so ask again rather than caching it. A request with a picture throws
+    /// <see cref="NotSupportedException"/> when this is <see langword="false"/>.
+    /// </remarks>
+    /// <returns><see langword="true"/> when pictures can be sent.</returns>
+    public bool SupportsImages() => _bridge.SupportsImages();
+
     /// <summary>Gets the size of the model's context, in tokens, which the conversation and the response share.</summary>
     /// <returns>The context size, or 0 when the model is not available.</returns>
     public int GetContextSize() => _bridge.GetContextSize();
@@ -89,7 +109,14 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(messages);
-        return StreamAsync(CreateRequest(messages, options), cancellationToken);
+        var request = CreateRequest(messages, options);
+        if (request.HasPictures && !_bridge.SupportsImages())
+        {
+            throw new NotSupportedException(
+                "The on-device model reads pictures on macOS 27 or later, with a model that can see them; check SupportsImages first.");
+        }
+
+        return StreamAsync(request, cancellationToken);
     }
 
     private async IAsyncEnumerable<ChatResponseUpdate> StreamAsync(
@@ -226,7 +253,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             }
         }
 
-        var (prompt, history) = SplitPrompt(turns, nameof(messages));
+        var (prompt, pictures, history) = SplitPrompt(turns, nameof(messages));
         return new BridgeRequest(
             instructions.Count == 0 ? null : string.Join("\n\n", instructions),
             history,
@@ -235,7 +262,8 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             options?.MaxOutputTokens,
             schema,
             tools,
-            toolChoice);
+            toolChoice,
+            pictures);
     }
 
     /// <summary>Adds what the model reads of a user, assistant or tool message to <paramref name="turns"/>.</summary>
@@ -247,11 +275,14 @@ public sealed class AppleIntelligenceChatClient : IChatClient
                 $"The on-device model client does not support messages with the role '{message.Role}'.");
         }
 
-        // A message with no text, such as one that carried only usage or an image, has nothing the model can read,
-        // so its text is left out.
-        if (message.Role != ChatRole.Tool && !string.IsNullOrEmpty(message.Text))
+        if (message.Role == ChatRole.User)
         {
-            turns.Add(new BridgeTurn(message.Role == ChatRole.User ? BridgeTurn.User : BridgeTurn.Assistant, message.Text));
+            AddUserTurn(message, turns);
+        }
+        else if (message.Role == ChatRole.Assistant && !string.IsNullOrEmpty(message.Text))
+        {
+            // An assistant message with no text, such as one that carried only usage, has nothing the model can read.
+            turns.Add(new BridgeTurn(BridgeTurn.Assistant, message.Text));
         }
 
         var calls = message.Contents.OfType<FunctionCallContent>().ToList();
@@ -278,15 +309,86 @@ public sealed class AppleIntelligenceChatClient : IChatClient
     }
 
     /// <summary>
+    /// Adds a user message as a turn of its text, its text files and its pictures, or nothing when it has none.
+    /// </summary>
+    private static void AddUserTurn(ChatMessage message, List<BridgeTurn> turns)
+    {
+        var parts = new List<string>();
+        var text = new StringBuilder();
+        List<BridgeAttachment>? pictures = null;
+        foreach (var content in message.Contents)
+        {
+            switch (content)
+            {
+                case TextContent textContent:
+                    text.Append(textContent.Text);
+                    break;
+                case DataContent data when data.HasTopLevelMediaType("image"):
+                    (pictures ??= []).Add(new BridgeAttachment(data.MediaType, data.Data));
+                    break;
+                case DataContent data when IsTextFile(data.MediaType):
+                    FlushText(text, parts);
+                    parts.Add(FileText(data));
+                    break;
+                case DataContent data:
+                    throw new NotSupportedException(
+                        $"The on-device model reads pictures and text files, not files of the type '{data.MediaType}'.");
+                case UriContent uri:
+                    throw new NotSupportedException(
+                        $"The on-device model client does not fetch files by URL ('{uri.MediaType}'); send the content as a DataContent.");
+            }
+        }
+
+        FlushText(text, parts);
+        if (parts.Count > 0 || pictures is not null)
+        {
+            turns.Add(new BridgeTurn(BridgeTurn.User, string.Join("\n\n", parts), Attachments: pictures));
+        }
+    }
+
+    private static void FlushText(StringBuilder text, List<string> parts)
+    {
+        if (text.Length > 0)
+        {
+            parts.Add(text.ToString());
+            text.Clear();
+        }
+    }
+
+    private static bool IsTextFile(string mediaType)
+    {
+        var type = mediaType.Split(';', 2)[0].Trim();
+        return type.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The content of a text file, wrapped in a <c>file</c> element that gives its name.</summary>
+    private static string FileText(DataContent data)
+    {
+        string content;
+        try
+        {
+            content = s_strictUtf8.GetString(data.Data.Span).TrimStart('\uFEFF');
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new ArgumentException($"The file '{data.Name}' of the type '{data.MediaType}' is not UTF-8 text.", ex);
+        }
+
+        var name = System.Security.SecurityElement.Escape(data.Name ?? "attachment");
+        return $"<file name=\"{name}\">\n{content}\n</file>";
+    }
+
+    /// <summary>
     /// Splits the turns into the prompt and the history before it: the last user message is the prompt, and after the
     /// tools' results the model goes on with no new prompt.
     /// </summary>
-    private static (string Prompt, IReadOnlyList<BridgeTurn> History) SplitPrompt(List<BridgeTurn> turns, string paramName) => turns switch
+    private static (string Prompt, IReadOnlyList<BridgeAttachment>? Pictures, IReadOnlyList<BridgeTurn> History) SplitPrompt(List<BridgeTurn> turns, string paramName) => turns switch
     {
-        [.., { Role: BridgeTurn.User } last] => (last.Text!, turns[..^1]),
-        [.., { Role: BridgeTurn.ToolOutput }] => (string.Empty, turns),
+        [.., { Role: BridgeTurn.User } last] => (last.Text!, last.Attachments, turns[..^1]),
+        [.., { Role: BridgeTurn.ToolOutput }] => (string.Empty, null, turns),
         _ => throw new ArgumentException(
-            "The conversation must end with a user message that has text, or with the results of tool calls.", paramName),
+            "The conversation must end with a user message that has text or a file, or with the results of tool calls.", paramName),
     };
 
     private static (IReadOnlyList<BridgeTool>? Tools, string? Choice) CreateTools(ChatOptions? options)

@@ -8,6 +8,12 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+- 使用者訊息中的圖片：`image/*` 的 `DataContent` 會以圖片交給模型，需要 macOS 27 以上。
+  `AppleIntelligenceChatClient.SupportsImages()` 回報模型能否讀圖；不能時，帶圖片的請求擲出 `NotSupportedException`。
+  使用者訊息現在可以只有圖片。
+- 使用者訊息中的文字檔（`text/*`、`application/json`）以 UTF-8 讀取，包在 `file` 元素中以文字送出。其他檔案與以網址提供的內容
+  （`UriContent`）擲出 `NotSupportedException`；先前檔案會被默默略過。
+
 - 重寫 nuget.org 頁面與 repo 的 README：特色、需求、可用性檢查、相依性注入、錯誤處理、功能支援表、部署，以及與
   Microsoft.Maui.Essentials.AI 的比較。套件 README 不再誤寫為不支援工具與結構化輸出。
 

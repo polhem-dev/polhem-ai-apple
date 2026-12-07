@@ -69,11 +69,12 @@ record BookReview(string Summary, int Score);
   `MaxOutputTokens`.
 - Tool calling with `AIFunction`. Requiring a tool call needs macOS 27 or later.
 - Structured output with `ChatResponseFormatJson` and `GetResponseAsync<T>`, for a subset of JSON Schema.
+- Pictures in user messages on macOS 27 or later (`SupportsImages()` tells), and text files sent as text.
 - Cancellation, which stops the model.
 - Failures as `AppleIntelligenceException`, whose `Kind` tells, for example, a context overflow from a guardrail
   violation.
 
-Not yet supported: images and iOS. Content the client cannot send to the model throws `NotSupportedException` rather
+Not yet supported: other files such as PDF, and iOS. Content the client cannot send to the model throws `NotSupportedException` rather
 than being dropped silently.
 
 The on-device model is small, and so is its context: `GetContextSize()` returns it in tokens. It suits summaries,

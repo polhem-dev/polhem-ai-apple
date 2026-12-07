@@ -37,6 +37,10 @@ internal sealed class ScriptedBridge : IAppleIntelligenceBridge
 
     public int GetContextSize() => 4096;
 
+    public bool ImagesSupported { get; init; } = true;
+
+    public bool SupportsImages() => ImagesSupported;
+
     public IBridgeOperation Respond(BridgeRequest request, Action<string> onText, Action<BridgeStatus, string?> onDone)
     {
         LastRequest = request;

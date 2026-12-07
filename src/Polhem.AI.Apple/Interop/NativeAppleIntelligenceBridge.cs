@@ -52,6 +52,23 @@ internal sealed unsafe class NativeAppleIntelligenceBridge : IAppleIntelligenceB
         }
     }
 
+    public bool SupportsImages()
+    {
+        if (!IsSupportedPlatform)
+        {
+            return false;
+        }
+
+        try
+        {
+            return NativeMethods.SupportsImages() != 0;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
+
     public IBridgeOperation Respond(BridgeRequest request, Action<string> onText, Action<BridgeStatus, string?> onDone)
     {
         var operation = new NativeOperation(onText, onDone);

@@ -123,6 +123,24 @@ record BookReview(string Summary, int Score);
 
 JSON 在回應完成時一次送出，串流時也一樣。模型只讀 JSON Schema 的一部分，見 [JSON Schema 支援](#json-schema-支援)。
 
+### 圖片與文字檔
+
+使用者訊息可以用 `DataContent` 夾帶檔案。圖片會以圖片交給模型，需要 macOS 27 以上；模型看不到圖片時，帶圖片的請求會擲出
+`NotSupportedException`，所以提供附件前先問 `SupportsImages()`：
+
+```csharp
+if (client.SupportsImages())
+{
+    var photo = new DataContent(File.ReadAllBytes("receipt.jpg"), "image/jpeg");
+    var response = await client.GetResponseAsync(
+        [new(ChatRole.User, [new TextContent("這張收據的總金額是多少？"), photo])]);
+    Console.WriteLine(response.Text);
+}
+```
+
+模型會自行縮小圖片，一張最多約佔 150 個 token 的 context。文字檔（`text/*` 與 `application/json`）以 UTF-8 讀取後以文字送出，
+各自包在 `<file name="…">` 元素裡；macOS 26 也能用，但會整份計入不大的 context。模型不讀其他檔案，例如 PDF。
+
 ### 相依性注入
 
 與其他 `IChatClient` 一樣註冊。`AddChatClient` 來自
@@ -175,11 +193,13 @@ catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKin
 | 結構化輸出（帶 schema 的 `ChatResponseFormatJson`、`GetResponseAsync<T>`） | ✅ JSON Schema 的子集 |
 | 取消 | ✅ 讓模型停止生成 |
 | 以 `GetService` 取得 `ChatClientMetadata` | ✅ 供應商 `apple`，模型 `apple-on-device` |
-| 圖片與其他非文字內容 | ❌ 擲出 `NotSupportedException` |
+| 使用者訊息中的圖片（`image/*` 的 `DataContent`） | ✅ macOS 27 以上；先問 `SupportsImages()` |
+| 使用者訊息中的文字檔（`text/*`、`application/json`） | ✅ 以文字送出 |
+| 其他檔案（PDF…）與以網址提供的內容（`UriContent`） | ❌ 擲出 `NotSupportedException` |
 | 不帶 schema 的 JSON 輸出、函式以外的工具 | ❌ 擲出 `NotSupportedException` |
 | iOS | ❌ 尚未支援：回報模型不可用 |
 
-client 無法送給模型的內容會擲出 `NotSupportedException`，不會被默默丟掉。
+client 無法送給模型的內容會擲出 `NotSupportedException`，不會被默默丟掉。例外是 assistant 與工具訊息中的檔案，會被略過。
 
 ### JSON Schema 支援
 
@@ -213,14 +233,14 @@ client 無法送給模型的內容會擲出 `NotSupportedException`，不會被�
 ## 與 Microsoft.Maui.Essentials.AI 的比較
 
 微軟的 [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) 也為這個模型提供
-`IChatClient`，涵蓋的功能更多，例如圖片。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst 與 macOS 的目標框架
+`IChatClient`。撰寫本文時，它的 Apple client 只出現在 iOS、Mac Catalyst 與 macOS 的目標框架
 （`net11.0-ios` 等），而且仍是預覽版。
 
 | | Polhem.AI.Apple | Microsoft.Maui.Essentials.AI |
 |---|---|---|
 | 目標框架 | `net10.0` | 平台目標框架（`net11.0-ios`、`net11.0-macos`…） |
 | 可用於 Avalonia、主控台等非 MAUI 應用程式 | ✅ | 僅限以這些目標框架建置的應用程式 |
-| 圖片 | ❌ | ✅ |
+| 圖片 | ✅ macOS 27 以上 | ✅ |
 | iOS | ❌ | ✅ |
 
 已經以這些目標框架建置的應用程式可以直接用微軟的套件；本套件給一般的 `net10.0` 應用程式使用。

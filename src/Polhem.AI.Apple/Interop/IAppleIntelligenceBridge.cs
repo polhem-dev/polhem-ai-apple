@@ -10,6 +10,8 @@ internal interface IAppleIntelligenceBridge
 
     int GetContextSize();
 
+    bool SupportsImages();
+
     /// <summary>
     /// Starts a response. <paramref name="onText"/> receives each new piece of text and <paramref name="onDone"/> is
     /// called exactly once at the end, on any thread, possibly before this method returns.
