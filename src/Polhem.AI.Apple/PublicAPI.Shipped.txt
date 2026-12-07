@@ -14,6 +14,7 @@ Polhem.AI.Apple.AppleIntelligenceChatClient.GetContextSize() -> int
 Polhem.AI.Apple.AppleIntelligenceChatClient.GetResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.Extensions.AI.ChatResponse!>!
 Polhem.AI.Apple.AppleIntelligenceChatClient.GetService(System.Type! serviceType, object? serviceKey = null) -> object?
 Polhem.AI.Apple.AppleIntelligenceChatClient.GetStreamingResponseAsync(System.Collections.Generic.IEnumerable<Microsoft.Extensions.AI.ChatMessage!>! messages, Microsoft.Extensions.AI.ChatOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Microsoft.Extensions.AI.ChatResponseUpdate!>!
+Polhem.AI.Apple.AppleIntelligenceChatClient.SupportsImages() -> bool
 Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.ContextSizeExceeded = 2 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.Failed = 0 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
