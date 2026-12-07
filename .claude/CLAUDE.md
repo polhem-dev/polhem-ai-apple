@@ -15,7 +15,7 @@
 - The framework is Swift-only, so `native/AppleIntelligenceBridge.swift` exposes a small C ABI and
   `src/Polhem.AI.Apple/Interop/NativeMethods.cs` calls it. **The two sides must change together**: the function
   signatures, the `Availability` and `Status` values (`BridgeAvailability`, `BridgeStatus`) and the request JSON
-  (`BridgeRequest`, `BridgeTurn`, `BridgeTool`, `BridgeToolCall`).
+  (`BridgeRequest`, `BridgeTurn`, `BridgeAttachment`, `BridgeTool`, `BridgeToolCall`).
 - The build of `src/Polhem.AI.Apple` runs `native/build.sh` on macOS; `native/build.sh` says which Xcode it needs.
   The package carries the library under `runtimes/osx-arm64/native`, and packing fails without it (PAI9002).
 - **Version**: `src/Directory.Build.props`, the only place it is declared.

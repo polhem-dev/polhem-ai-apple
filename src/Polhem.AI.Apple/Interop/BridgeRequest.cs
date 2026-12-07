@@ -14,6 +14,7 @@ namespace Polhem.AI.Apple.Interop;
 /// <param name="Schema">JSON Schema for a structured response, already in the form the framework reads.</param>
 /// <param name="Tools">The tools the model may call.</param>
 /// <param name="ToolChoice"><c>required</c> to make the model call one of the tools.</param>
+/// <param name="PromptAttachments">The pictures that go with <paramref name="Prompt"/>.</param>
 internal sealed record BridgeRequest(
     [property: JsonPropertyName("instructions")] string? Instructions,
     [property: JsonPropertyName("history")] IReadOnlyList<BridgeTurn> History,
@@ -22,4 +23,10 @@ internal sealed record BridgeRequest(
     [property: JsonPropertyName("maximumResponseTokens")] int? MaximumResponseTokens,
     [property: JsonPropertyName("schema")] string? Schema = null,
     [property: JsonPropertyName("tools")] IReadOnlyList<BridgeTool>? Tools = null,
-    [property: JsonPropertyName("toolChoice")] string? ToolChoice = null);
+    [property: JsonPropertyName("toolChoice")] string? ToolChoice = null,
+    [property: JsonPropertyName("promptAttachments")] IReadOnlyList<BridgeAttachment>? PromptAttachments = null)
+{
+    /// <summary>Gets a value indicating whether the request carries a picture anywhere.</summary>
+    public bool HasPictures =>
+        PromptAttachments is { Count: > 0 } || History.Any(turn => turn.Attachments is { Count: > 0 });
+}

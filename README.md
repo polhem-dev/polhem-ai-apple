@@ -134,6 +134,26 @@ record BookReview(string Summary, int Score);
 The JSON arrives in one piece when the response is complete, also when streaming. The model reads a subset of JSON
 Schema; see [JSON Schema support](#json-schema-support).
 
+### Pictures and text files
+
+A user message can carry files as `DataContent`. Pictures go to the model as pictures, which needs macOS 27 or later;
+ask `SupportsImages()` before offering them, since a request with a picture throws `NotSupportedException` where the
+model cannot see:
+
+```csharp
+if (client.SupportsImages())
+{
+    var photo = new DataContent(File.ReadAllBytes("receipt.jpg"), "image/jpeg");
+    var response = await client.GetResponseAsync(
+        [new(ChatRole.User, [new TextContent("What is the total on this receipt?"), photo])]);
+    Console.WriteLine(response.Text);
+}
+```
+
+The model scales pictures down itself, so one costs at most about 150 tokens of its context. Text files (`text/*` and
+`application/json`) are read as UTF-8 and sent as text, each in a `<file name="…">` element; they work on macOS 26 too,
+but count against the small context in full. The model reads no other files, such as PDF.
+
 ### Dependency injection
 
 Register the client like any other `IChatClient`. `AddChatClient` comes from the
@@ -189,11 +209,14 @@ catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKin
 | Structured output (`ChatResponseFormatJson` with a schema, `GetResponseAsync<T>`) | ✅ A subset of JSON Schema |
 | Cancellation | ✅ Stops the model |
 | `ChatClientMetadata` through `GetService` | ✅ Provider `apple`, model `apple-on-device` |
-| Images and other non-text content | ❌ Throws `NotSupportedException` |
+| Pictures in user messages (`DataContent` with `image/*`) | ✅ macOS 27 or later; ask `SupportsImages()` |
+| Text files in user messages (`text/*`, `application/json`) | ✅ Sent as text |
+| Other files (PDF, …) and content by URL (`UriContent`) | ❌ Throws `NotSupportedException` |
 | JSON output without a schema, tools other than functions | ❌ Throws `NotSupportedException` |
 | iOS | ❌ Not yet: the model is reported as unavailable |
 
-Content the client cannot send to the model throws `NotSupportedException` rather than being dropped silently.
+Content the client cannot send to the model throws `NotSupportedException` rather than being dropped silently. The
+exception is files in assistant and tool messages, which are left out.
 
 ### JSON Schema support
 
@@ -235,7 +258,7 @@ example in the `Contents/MacOS` folder of an `.app` bundle. Without it, `GetAvai
 ## Compared with Microsoft.Maui.Essentials.AI
 
 Microsoft's [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) also provides an
-`IChatClient` for this model and covers more of its features, such as images. When this was written, its Apple client
+`IChatClient` for this model. When this was written, its Apple client
 shipped only for the iOS, Mac Catalyst and macOS target frameworks (`net11.0-ios` and the like), and only as a
 preview.
 
@@ -243,7 +266,7 @@ preview.
 |---|---|---|
 | Target framework | `net10.0` | Platform target frameworks (`net11.0-ios`, `net11.0-macos`, …) |
 | Works in Avalonia, console and other non-MAUI apps | ✅ | Only in apps that target those frameworks |
-| Images | ❌ | ✅ |
+| Images | ✅ macOS 27 or later | ✅ |
 | iOS | ❌ | ✅ |
 
 An application that already targets those frameworks can use Microsoft's package; this one is for plain `net10.0`

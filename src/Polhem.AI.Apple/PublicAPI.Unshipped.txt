@@ -1,1 +1,2 @@
 #nullable enable
+Polhem.AI.Apple.AppleIntelligenceChatClient.SupportsImages() -> bool

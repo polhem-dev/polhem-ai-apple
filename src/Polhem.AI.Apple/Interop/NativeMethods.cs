@@ -14,6 +14,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "pai_availability")]
     internal static partial int Availability();
 
+    [LibraryImport(LibraryName, EntryPoint = "pai_supports_images")]
+    internal static partial int SupportsImages();
+
     [LibraryImport(LibraryName, EntryPoint = "pai_context_size")]
     internal static partial int ContextSize();
 

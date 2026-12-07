@@ -13,9 +13,13 @@
 //
 // The library is built for an older macOS than the framework needs, with FoundationModels weakly linked, so it loads on
 // any supported macOS and reports the model as unavailable where the framework is missing.
+//
+// Pictures in user turns and in the prompt become attachment segments, which the framework takes from macOS 27. Text
+// files never reach the bridge: .NET sends them as text.
 
 import Foundation
 import FoundationModels
+import ImageIO
 
 public typealias PaiTextCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>?) -> Void
 public typealias PaiDoneCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UnsafePointer<CChar>?) -> Void
@@ -54,14 +58,21 @@ private struct Request: Decodable {
         let arguments: String
     }
 
-    // An earlier entry of the conversation. `role` is `user` or `assistant` with `text`, `toolCalls` with `calls`, or
-    // `toolOutput` with `callId`, `toolName` and `text`.
+    // A picture, with its bytes in base64 in the JSON, which is how `JSONDecoder` reads `Data`.
+    struct Picture: Decodable {
+        let mediaType: String
+        let data: Data
+    }
+
+    // An earlier entry of the conversation. `role` is `user` with `text` and `attachments`, `assistant` with `text`,
+    // `toolCalls` with `calls`, or `toolOutput` with `callId`, `toolName` and `text`.
     struct Turn: Decodable {
         let role: String
         let text: String?
         let calls: [Call]?
         let callId: String?
         let toolName: String?
+        let attachments: [Picture]?
     }
 
     struct ToolSpec: Decodable {
@@ -82,6 +93,13 @@ private struct Request: Decodable {
     let tools: [ToolSpec]?
     // `required` makes the model call one of the tools.
     let toolChoice: String?
+    // The pictures that go with the prompt.
+    let promptAttachments: [Picture]?
+}
+
+// Thrown when the request cannot be turned into a session, with the reason for the caller.
+private struct InvalidRequest: LocalizedError {
+    let errorDescription: String?
 }
 
 // The opaque .NET context pointer, carried into the generation task. .NET keeps the object it points to alive until
@@ -185,6 +203,13 @@ public func pai_availability() -> Int32 {
     }
 }
 
+// 1 when the model reads pictures, which needs macOS 27 and a model with the vision capability; otherwise 0.
+@_cdecl("pai_supports_images")
+public func pai_supports_images() -> Int32 {
+    guard #available(macOS 27.0, iOS 27.0, *) else { return 0 }
+    return SystemLanguageModel.default.capabilities.contains(.vision) ? 1 : 0
+}
+
 // The model's context size in tokens, or 0 when the framework does not report one.
 @_cdecl("pai_context_size")
 public func pai_context_size() -> Int32 {
@@ -247,12 +272,15 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
     let transcript: Transcript
     let session: LanguageModelSession
     let schema: GenerationSchema?
+    let prompt: Prompt
+    let promptSegments: [Transcript.Segment]
     do {
         let tools = try (request.tools ?? []).map { spec in
             CallerTool(name: spec.name, description: spec.description, parameters: try decodeSchema(spec.parameters), recorder: recorder)
         }
         schema = try request.schema.map(decodeSchema)
         transcript = try makeTranscript(request, toolDefinitions: tools.map { Transcript.ToolDefinition(tool: $0) })
+        (prompt, promptSegments) = try makePrompt(request.prompt, request.promptAttachments ?? [])
         session = LanguageModelSession(model: model, tools: tools, transcript: transcript)
     } catch {
         finish(onDone, ctx, .invalidRequest, "The request could not be read: \(error.localizedDescription)")
@@ -276,13 +304,13 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         if let schema {
             // NOTE: Each snapshot of a structured response is a whole JSON document, which need not extend the one
             // before, so the response is sent once, complete.
-            let response = try await session.respond(to: request.prompt, schema: schema, options: options)
+            let response = try await session.respond(to: prompt, schema: schema, options: options)
             if !Task.isCancelled {
                 send(onText, ctx, response.content.jsonString)
             }
         } else {
             // The stream yields the whole text so far each time, so only what is new since the last snapshot is sent.
-            for try await snapshot in session.streamResponse(to: request.prompt, options: options) {
+            for try await snapshot in session.streamResponse(to: prompt, options: options) {
                 if Task.isCancelled { break }
                 let text = snapshot.content
                 // NOTE: A snapshot that does not extend what was sent (the framework revised earlier text) is
@@ -305,7 +333,7 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         return
     } catch {
         var (status, message) = classify(error)
-        if status == .failed, !Task.isCancelled, await fillsContext(model, transcript, request.prompt, sent) {
+        if status == .failed, !Task.isCancelled, await fillsContext(model, transcript, promptSegments, sent) {
             status = .contextSizeExceeded
         }
         finish(onDone, ctx, Task.isCancelled ? .cancelled : status, message)
@@ -338,10 +366,10 @@ private let contextMargin = 128
 /// against the context size with the public token count. Before macOS 26.4, which has no token count, it stays a
 /// failure.
 @available(macOS 26.0, iOS 26.0, *)
-private func fillsContext(_ model: SystemLanguageModel, _ transcript: Transcript, _ prompt: String, _ response: String) async -> Bool {
+private func fillsContext(_ model: SystemLanguageModel, _ transcript: Transcript, _ prompt: [Transcript.Segment], _ response: String) async -> Bool {
     guard #available(macOS 26.4, iOS 26.4, *) else { return false }
     var entries = Array(transcript)
-    entries.append(.prompt(Transcript.Prompt(segments: [.text(Transcript.TextSegment(content: prompt))])))
+    entries.append(.prompt(Transcript.Prompt(segments: prompt)))
     if !response.isEmpty {
         entries.append(.response(Transcript.Response(assetIDs: [], segments: [.text(Transcript.TextSegment(content: response))])))
     }
@@ -370,6 +398,8 @@ private func makeTranscript(_ request: Request, toolDefinitions: [Transcript.Too
     for turn in request.history {
         let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: turn.text ?? ""))]
         switch turn.role {
+        case "user":
+            entries.append(.prompt(Transcript.Prompt(segments: try userSegments(turn.text ?? "", turn.attachments ?? []))))
         case "assistant":
             entries.append(.response(Transcript.Response(assetIDs: [], segments: segments)))
         case "toolCalls":
@@ -411,4 +441,58 @@ private func classify(_ error: Error) -> (Status, String) {
         }
     }
     return (.failed, message)
+}
+
+/// The segments of a user entry: its text, when there is any or no picture, then a segment for each picture.
+@available(macOS 26.0, iOS 26.0, *)
+private func userSegments(_ text: String, _ pictures: [Request.Picture]) throws -> [Transcript.Segment] {
+    var segments: [Transcript.Segment] = []
+    if !text.isEmpty || pictures.isEmpty {
+        segments.append(.text(Transcript.TextSegment(content: text)))
+    }
+    if pictures.isEmpty {
+        return segments
+    }
+    guard #available(macOS 27.0, iOS 27.0, *) else {
+        throw InvalidRequest(errorDescription: "Pictures need macOS 27 or later.")
+    }
+    for picture in pictures {
+        let (image, orientation) = try decodePicture(picture)
+        segments.append(.attachment(Transcript.AttachmentSegment(content: .image(Transcript.ImageAttachment(image, orientation: orientation)))))
+    }
+    return segments
+}
+
+/// The prompt to respond to, and its segments for counting tokens. Without pictures it is the text, as it always was.
+@available(macOS 26.0, iOS 26.0, *)
+private func makePrompt(_ text: String, _ pictures: [Request.Picture]) throws -> (Prompt, [Transcript.Segment]) {
+    let segments = try userSegments(text, pictures)
+    guard !pictures.isEmpty else {
+        return (Prompt(text), segments)
+    }
+    guard #available(macOS 27.0, iOS 27.0, *) else {
+        throw InvalidRequest(errorDescription: "Pictures need macOS 27 or later.")
+    }
+    let attachments = try pictures.map { picture in
+        let (image, orientation) = try decodePicture(picture)
+        return Attachment(image, orientation: orientation)
+    }
+    let prompt = Prompt {
+        if !text.isEmpty {
+            text
+        }
+        attachments
+    }
+    return (prompt, segments)
+}
+
+/// Decodes a picture with Image I/O, which reads PNG, JPEG, GIF, WebP and HEIC among others, with its orientation.
+private func decodePicture(_ picture: Request.Picture) throws -> (CGImage, CGImagePropertyOrientation?) {
+    guard let source = CGImageSourceCreateWithData(picture.data as CFData, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        throw InvalidRequest(errorDescription: "A picture of type '\(picture.mediaType)' could not be decoded.")
+    }
+    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    let orientation = (properties?[kCGImagePropertyOrientation] as? UInt32).flatMap(CGImagePropertyOrientation.init(rawValue:))
+    return (image, orientation)
 }
