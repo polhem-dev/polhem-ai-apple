@@ -8,13 +8,16 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+Details: [docs/en/changelogs/0.4.0.md](docs/en/changelogs/0.4.0.md)
+
 - Pictures in user messages: `DataContent` with an `image/*` media type goes to the model as a picture, on macOS 27
   or later. `AppleIntelligenceChatClient.SupportsImages()` tells whether the model reads pictures; where it does not, a
   request with a picture throws `NotSupportedException`. A user message may now carry only pictures.
 - Text files in user messages (`text/*`, `application/json`) are read as UTF-8 and sent as text in a `file` element.
   Other files, and content by URL (`UriContent`), throw `NotSupportedException`; before, files were left out without a
   word.
-
 - README rewritten for the nuget.org page and the repository: features, requirements, availability checks,
   dependency injection, error handling, a feature support table, deployment and a comparison with
   Microsoft.Maui.Essentials.AI. The package README no longer says that tools and structured output are unsupported.
