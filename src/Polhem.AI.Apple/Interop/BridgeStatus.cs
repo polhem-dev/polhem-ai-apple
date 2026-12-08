@@ -18,5 +18,11 @@ internal enum BridgeStatus
 
     /// <summary>The model called tools; the message is a JSON array of <see cref="BridgeToolCall"/>.</summary>
     ToolCalls = 10,
+
+    /// <summary>
+    /// The framework revised text that had already been streamed, so the pieces sent are not the final response; the
+    /// message is the final response.
+    /// </summary>
+    StreamRevised = 11,
     Failed = 99,
 }

@@ -32,6 +32,8 @@
 ```bash
 dotnet build Polhem.AI.Apple.slnx --configuration Release
 dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
+# The parts of the native bridge that run without the model
+native/test.sh
 ./check-md-links.sh
 ```
 

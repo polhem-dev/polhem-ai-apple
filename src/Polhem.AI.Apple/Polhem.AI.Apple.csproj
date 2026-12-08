@@ -17,15 +17,15 @@
   </ItemGroup>
 
   <!--
-    The native bridge. native/build.sh builds it from native/AppleIntelligenceBridge.swift into obj/native, on macOS
-    only, whenever the source is newer than the library. Elsewhere there is no library, the package reports the model
+    The native bridge. native/build.sh builds it from the Swift files in native/ into obj/native, on macOS only,
+    whenever a source is newer than the library. Elsewhere there is no library, the package reports the model
     as unavailable, and packing fails.
 
     The package carries it under runtimes/osx-arm64/native, where .NET finds it for an application that references the
     package. A project that references this project instead gets a copy next to its assembly.
   -->
   <PropertyGroup>
-    <_PaiNativeSource>$(MSBuildThisFileDirectory)../../native/AppleIntelligenceBridge.swift</_PaiNativeSource>
+    <_PaiNativeSource>$(MSBuildThisFileDirectory)../../native/AppleIntelligenceBridge.swift;$(MSBuildThisFileDirectory)../../native/StreamedText.swift</_PaiNativeSource>
     <_PaiNativeDirectory>$(MSBuildThisFileDirectory)obj/native</_PaiNativeDirectory>
     <_PaiNativeLibrary>$(_PaiNativeDirectory)/libPolhemAppleIntelligence.dylib</_PaiNativeLibrary>
   </PropertyGroup>

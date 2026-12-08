@@ -8,6 +8,12 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+- A streamed response that the model revises after its last piece was sent now ends with an `AppleIntelligenceException`
+  of the new kind `AppleIntelligenceErrorKind.StreamRevised`; before, it completed with the text already sent, which
+  differed from the model's response. `GetResponseAsync` returns the final response in that case (#18).
+- Streaming no longer stops sending text when a piece joins the character before it, such as a combining accent or the
+  next part of an emoji sequence.
+
 ## [0.4.0] - 2026-12-07
 
 Details: [docs/en/changelogs/0.4.0.md](docs/en/changelogs/0.4.0.md)

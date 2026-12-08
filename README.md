@@ -198,6 +198,11 @@ catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKin
 `AppleIntelligenceErrorKind` lists every kind. Cancelling the token stops the model and throws
 `OperationCanceledException`.
 
+While streaming, the model can revise text it has already sent. Streamed text cannot be taken back, so when the
+response ends that way, `GetStreamingResponseAsync` throws with `AppleIntelligenceErrorKind.StreamRevised` after the
+last update instead of completing with text that is not the model's response. `GetResponseAsync` returns the final
+response in that case.
+
 ## Feature support
 
 | Feature | Support |

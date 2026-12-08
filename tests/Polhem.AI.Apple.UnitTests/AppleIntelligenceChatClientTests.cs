@@ -143,6 +143,37 @@ public class AppleIntelligenceChatClientTests
         Assert.Equal("It went wrong.", ex.Message);
     }
 
+    [Fact(DisplayName = "Streaming a response the model revised after sending it yields the pieces, then throws StreamRevised")]
+    public async Task Streaming_RevisedAfterSent_Throws()
+    {
+        using var client = new AppleIntelligenceChatClient(new ScriptedBridge(BridgeStatus.StreamRevised, "abd", "ab", "c"));
+
+        var texts = new List<string>();
+        var ex = await Assert.ThrowsAsync<AppleIntelligenceException>(async () =>
+        {
+            await foreach (var update in client.GetStreamingResponseAsync([new(ChatRole.User, "Hi")]))
+            {
+                texts.Add(update.Text);
+            }
+        });
+
+        Assert.Equal(["ab", "c"], texts);
+        Assert.Equal(AppleIntelligenceErrorKind.StreamRevised, ex.Kind);
+        Assert.DoesNotContain("abd", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "A response the model revised after sending part of it completes with the final text")]
+    public async Task Response_RevisedAfterSent_ReturnsFinalText()
+    {
+        using var client = new AppleIntelligenceChatClient(new ScriptedBridge(BridgeStatus.StreamRevised, "abd", "ab", "c"));
+
+        var response = await client.GetResponseAsync([new(ChatRole.User, "Hi")]);
+
+        Assert.Equal("abd", response.Text);
+        Assert.Equal(ChatRole.Assistant, Assert.Single(response.Messages).Role);
+        Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
+    }
+
     [Fact(DisplayName = "Cancelling the token stops the model and throws OperationCanceledException")]
     public async Task Cancel_StopsTheModel()
     {

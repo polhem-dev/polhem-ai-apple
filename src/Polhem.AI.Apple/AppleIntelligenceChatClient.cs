@@ -100,13 +100,26 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default) =>
-        await GetStreamingResponseAsync(messages, options, cancellationToken).ToChatResponseAsync(cancellationToken).ConfigureAwait(false);
+        await RespondAsync(messages, options, streaming: false, cancellationToken).ToChatResponseAsync(cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// When the model revises text it has already sent, the response throws <see cref="AppleIntelligenceException"/>
+    /// with <see cref="AppleIntelligenceErrorKind.StreamRevised"/> at its end, since streamed text cannot be taken back.
+    /// </remarks>
     public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RespondAsync(messages, options, streaming: true, cancellationToken);
+
+    /// <summary>
+    /// Validates the request when called and returns its updates. Without <paramref name="streaming"/>, the text comes
+    /// in one update at the end, so a response the model revised after sending part of it still completes with the
+    /// final text.
+    /// </summary>
+    private IAsyncEnumerable<ChatResponseUpdate> RespondAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options, bool streaming, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(messages);
         var request = CreateRequest(messages, options);
@@ -116,11 +129,11 @@ public sealed class AppleIntelligenceChatClient : IChatClient
                 "The on-device model reads pictures on macOS 27 or later, with a model that can see them; check SupportsImages first.");
         }
 
-        return StreamAsync(request, cancellationToken);
+        return StreamAsync(request, streaming, cancellationToken);
     }
 
     private async IAsyncEnumerable<ChatResponseUpdate> StreamAsync(
-        BridgeRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        BridgeRequest request, bool streaming, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -142,6 +155,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         var messageId = Guid.NewGuid().ToString("N");
         var createdAt = DateTimeOffset.UtcNow;
         var finished = false;
+        var buffered = new StringBuilder();
         try
         {
             using (cancellationToken.Register(static state => ((IBridgeOperation)state!).Cancel(), operation))
@@ -149,6 +163,12 @@ public sealed class AppleIntelligenceChatClient : IChatClient
                 // The token is not passed here: cancelling stops the model, which then completes the channel.
                 await foreach (var text in texts.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
                 {
+                    if (!streaming)
+                    {
+                        buffered.Append(text);
+                        continue;
+                    }
+
                     yield return new ChatResponseUpdate(ChatRole.Assistant, text)
                     {
                         ResponseId = responseId,
@@ -178,16 +198,25 @@ public sealed class AppleIntelligenceChatClient : IChatClient
             case BridgeStatus.ToolCalls:
                 calls = ToFunctionCalls(message);
                 break;
+            case BridgeStatus.StreamRevised when !streaming:
+                // Nothing has reached the caller yet, so the final response replaces the pieces.
+                buffered.Clear().Append(message);
+                break;
+            case BridgeStatus.StreamRevised:
+                throw new AppleIntelligenceException(
+                    AppleIntelligenceErrorKind.StreamRevised,
+                    "The on-device model revised text it had already streamed, so the text received is not its final response.");
             case BridgeStatus.Cancelled:
                 throw new OperationCanceledException(cancellationToken);
             default:
                 throw new AppleIntelligenceException(ToErrorKind(status), message ?? $"The on-device model failed ({status}).");
         }
 
+        List<AIContent> contents = buffered.Length > 0 ? [new TextContent(buffered.ToString()), .. calls] : calls;
         yield return new ChatResponseUpdate
         {
             Role = ChatRole.Assistant,
-            Contents = calls,
+            Contents = contents,
             ResponseId = responseId,
             MessageId = messageId,
             CreatedAt = createdAt,
