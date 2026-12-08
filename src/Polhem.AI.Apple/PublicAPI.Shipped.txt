@@ -21,6 +21,7 @@ Polhem.AI.Apple.AppleIntelligenceErrorKind.Failed = 0 -> Polhem.AI.Apple.AppleIn
 Polhem.AI.Apple.AppleIntelligenceErrorKind.GuardrailViolation = 3 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.RateLimited = 5 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.Refusal = 6 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
+Polhem.AI.Apple.AppleIntelligenceErrorKind.StreamRevised = 7 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.Unavailable = 1 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceErrorKind.UnsupportedLanguage = 4 -> Polhem.AI.Apple.AppleIntelligenceErrorKind
 Polhem.AI.Apple.AppleIntelligenceException
