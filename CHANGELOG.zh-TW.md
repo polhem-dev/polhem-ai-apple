@@ -8,6 +8,10 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-08
+
+明細：[docs/zh-TW/changelogs/0.4.1.md](docs/zh-TW/changelogs/0.4.1.md)
+
 - 串流的回應在最後一段送出後被模型修改時，現在以新種類 `AppleIntelligenceErrorKind.StreamRevised` 的
   `AppleIntelligenceException` 結束；先前會以已送出的文字正常完成，而那與模型的回應不同。這種情形下 `GetResponseAsync`
   回傳最終的回應（#18）。

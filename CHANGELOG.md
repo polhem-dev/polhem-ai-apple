@@ -8,6 +8,10 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-08
+
+Details: [docs/en/changelogs/0.4.1.md](docs/en/changelogs/0.4.1.md)
+
 - A streamed response that the model revises after its last piece was sent now ends with an `AppleIntelligenceException`
   of the new kind `AppleIntelligenceErrorKind.StreamRevised`; before, it completed with the text already sent, which
   differed from the model's response. `GetResponseAsync` returns the final response in that case (#18).
