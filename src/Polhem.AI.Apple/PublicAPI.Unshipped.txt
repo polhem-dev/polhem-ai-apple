@@ -1,1 +1,2 @@
 #nullable enable
+Polhem.AI.Apple.AppleIntelligenceErrorKind.StreamRevised = 7 -> Polhem.AI.Apple.AppleIntelligenceErrorKind

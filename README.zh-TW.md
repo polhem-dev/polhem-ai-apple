@@ -182,6 +182,10 @@ catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKin
 
 所有種類見 `AppleIntelligenceErrorKind`。取消 token 會讓模型停止生成，並擲出 `OperationCanceledException`。
 
+串流時，模型可能修改已經送出的文字。串流送出的文字收不回來，所以回應以這種情形結束時，`GetStreamingResponseAsync`
+會在最後一個 update 之後以 `AppleIntelligenceErrorKind.StreamRevised` 擲出例外，而不是以不等於模型回應的文字正常完成。
+這種情形下 `GetResponseAsync` 會回傳最終的回應。
+
 ## 功能支援
 
 | 功能 | 支援 |

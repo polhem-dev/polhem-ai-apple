@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the native bridge, native/AppleIntelligenceBridge.swift, into the dynamic library that Polhem.AI.Apple loads
-# on macOS.
+# Builds the native bridge, native/AppleIntelligenceBridge.swift with native/StreamedText.swift, into the dynamic
+# library that Polhem.AI.Apple loads on macOS.
 #
 # Usage: native/build.sh <output directory>
 #
-# The build of src/Polhem.AI.Apple runs this on macOS whenever the Swift source is newer than the library, so it does
+# The build of src/Polhem.AI.Apple runs this on macOS whenever a Swift source is newer than the library, so it does
 # not need to be run by hand. It needs Xcode 27 or later: the bridge classifies errors with `LanguageModelError`, which
 # the macOS 27 SDK introduced, and still runs on macOS 26 through availability checks.
 #
@@ -31,4 +31,5 @@ xcrun swiftc \
   -Xlinker -weak_framework -Xlinker FoundationModels \
   -Xlinker -install_name -Xlinker @rpath/libPolhemAppleIntelligence.dylib \
   -o "$out/libPolhemAppleIntelligence.dylib" \
-  "$here/AppleIntelligenceBridge.swift"
+  "$here/AppleIntelligenceBridge.swift" \
+  "$here/StreamedText.swift"

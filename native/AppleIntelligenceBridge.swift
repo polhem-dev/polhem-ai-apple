@@ -2,7 +2,8 @@
 //
 // The framework is a Swift-only API (async functions, generics, macros), which .NET cannot bind directly, so this file
 // exposes a small C ABI that Polhem.AI.Apple calls through P/Invoke. Its counterpart is
-// src/Polhem.AI.Apple/Interop/NativeMethods.cs; the two must change together.
+// src/Polhem.AI.Apple/Interop/NativeMethods.cs; the two must change together. How streamed snapshots become the pieces
+// of text sent is in StreamedText.swift.
 //
 // Each request is stateless: .NET sends the whole conversation as JSON, and a new LanguageModelSession is built from a
 // transcript of it, which matches the contract of IChatClient. Tools follow the same contract: the framework would run a
@@ -47,6 +48,9 @@ private enum Status: Int32 {
     case refusal = 8
     // The model called tools: the message is a JSON array of the calls, each with an id, a name and its arguments.
     case toolCalls = 10
+    // The framework revised text that had already been sent, so the text sent is not the final response, which is the
+    // message.
+    case streamRevised = 11
     case failed = 99
 }
 
@@ -298,8 +302,8 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         options.toolCallingMode = .required
     }
 
-    // The text sent so far, which a failure is weighed with to tell whether the context ran out.
-    var sent = ""
+    // The response so far, which a failure is weighed with to tell whether the context ran out.
+    var streamed = StreamedText()
     do {
         if let schema {
             // NOTE: Each snapshot of a structured response is a whole JSON document, which need not extend the one
@@ -309,16 +313,11 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
                 send(onText, ctx, response.content.jsonString)
             }
         } else {
-            // The stream yields the whole text so far each time, so only what is new since the last snapshot is sent.
             for try await snapshot in session.streamResponse(to: prompt, options: options) {
                 if Task.isCancelled { break }
-                let text = snapshot.content
-                // NOTE: A snapshot that does not extend what was sent (the framework revised earlier text) is
-                // skipped: text already sent cannot be taken back, so the next snapshot that extends it continues
-                // from there.
-                guard text.count > sent.count, text.hasPrefix(sent) else { continue }
-                send(onText, ctx, String(text.dropFirst(sent.count)))
-                sent = text
+                if let piece = streamed.add(snapshot.content) {
+                    send(onText, ctx, piece)
+                }
             }
         }
     } catch is CancellationError {
@@ -333,7 +332,7 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
         return
     } catch {
         var (status, message) = classify(error)
-        if status == .failed, !Task.isCancelled, await fillsContext(model, transcript, promptSegments, sent) {
+        if status == .failed, !Task.isCancelled, await fillsContext(model, transcript, promptSegments, streamed.last) {
             status = .contextSizeExceeded
         }
         finish(onDone, ctx, Task.isCancelled ? .cancelled : status, message)
@@ -349,6 +348,12 @@ private func respond(_ data: Data, _ ctx: Context, _ onText: PaiTextCallback, _ 
     let calls = recorder.all
     if !calls.isEmpty {
         finish(onDone, ctx, .toolCalls, encodeCalls(calls))
+        return
+    }
+    // IMPORTANT: Text already sent cannot be taken back, so a response that ends on a revision is reported rather than
+    // completed: otherwise the caller would keep text that is not the model's response, and nothing would say so.
+    if !streamed.endsAsSent {
+        finish(onDone, ctx, .streamRevised, streamed.last)
         return
     }
     finish(onDone, ctx, .completed)

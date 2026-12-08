@@ -28,4 +28,15 @@ public enum AppleIntelligenceErrorKind
 
     /// <summary>The model declined to answer.</summary>
     Refusal,
+
+    /// <summary>
+    /// While streaming, the model revised text it had already sent, so the text received is not its final response.
+    /// </summary>
+    /// <remarks>
+    /// Streamed text cannot be taken back, so the response fails at its end instead of completing with the wrong text.
+    /// Only <see cref="AppleIntelligenceChatClient.GetStreamingResponseAsync"/> reports it:
+    /// <see cref="AppleIntelligenceChatClient.GetResponseAsync"/> returns the final response. Sending the request again,
+    /// or without streaming, is the remedy.
+    /// </remarks>
+    StreamRevised,
 }
