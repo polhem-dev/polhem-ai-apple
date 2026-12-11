@@ -20,7 +20,8 @@ abstraction.
   they do with any other provider, so switching between this model and a cloud model is a matter of which client you
   create.
 - **No platform-specific target framework.** A plain `net10.0` application, such as an Avalonia or console app, can use
-  it. It needs neither MAUI nor a local server.
+  it, and so can an iOS app that targets `net10.0-ios`, such as an Avalonia app for iPhone and iPad. It needs neither
+  MAUI nor a local server.
 - **Safe to reference everywhere.** On any other platform the package loads and reports the model as unavailable, so a
   cross-platform application ships one build and offers the model only where it runs.
 - **Trimming and Native AOT compatible.**
@@ -273,13 +274,14 @@ preview.
 
 | | Polhem.AI.Apple | Microsoft.Maui.Essentials.AI |
 |---|---|---|
-| Target framework | `net10.0` | Platform target frameworks (`net11.0-ios`, `net11.0-macos`, …) |
+| Target framework | `net10.0`, which iOS apps on `net10.0-ios` also take | Platform target frameworks (`net11.0-ios`, `net11.0-macos`, …) |
 | Works in Avalonia, console and other non-MAUI apps | ✅ | Only in apps that target those frameworks |
 | Images | ✅ macOS 27 or iOS 27 or later | ✅ |
 | iOS | ✅ | ✅ |
+| Mac Catalyst | ❌ | ✅ |
 
 An application that already targets those frameworks can use Microsoft's package; this one is for plain `net10.0`
-applications.
+applications, and for iOS apps on .NET 10 that do not use MAUI.
 
 ## Versioning
 
@@ -295,7 +297,8 @@ dotnet build Polhem.AI.Apple.slnx --configuration Release
 dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
 ```
 
-The build compiles the native bridge itself. On other platforms the library builds and its tests run, but the package
+The build compiles the native bridge itself: the macOS library and the iOS frameworks for devices and the simulator,
+so that Xcode needs its iOS SDK as well. On other platforms the library builds and its tests run, but the package
 cannot be packed.
 
 Issues and pull requests are welcome; see the polhem-dev

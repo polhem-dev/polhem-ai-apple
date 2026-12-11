@@ -16,7 +16,8 @@
 - **隱私且免費執行。** 模型在使用者的 Mac、iPhone 或 iPad 上執行，不需要 API 金鑰、帳號或伺服器，也沒有按 token 計費，對話內容不會離開裝置。
 - **標準的 `IChatClient`。** 串流、工具呼叫、結構化輸出與 `ChatClientBuilder` 管線的用法和其他供應商相同，
   要在這個模型與雲端模型之間切換，只差在建立哪個 client。
-- **不需要平台專屬的目標框架。** 一般的 `net10.0` 應用程式（例如 Avalonia 或主控台程式）就能使用，不需要 MAUI，也不需要本機伺服器。
+- **不需要平台專屬的目標框架。** 一般的 `net10.0` 應用程式（例如 Avalonia 或主控台程式）就能使用，以 `net10.0-ios` 為目標的
+  iOS App（例如 iPhone、iPad 上的 Avalonia App）也能用。不需要 MAUI，也不需要本機伺服器。
 - **可在任何平台參考。** 在其他平台上套件仍可載入，並回報模型不可用；跨平台應用程式只需一份建置，在能執行的地方才提供這個模型。
 - **相容於 Trimming 與 Native AOT。**
 
@@ -246,12 +247,13 @@ client 無法送給模型的內容會擲出 `NotSupportedException`，不會被�
 
 | | Polhem.AI.Apple | Microsoft.Maui.Essentials.AI |
 |---|---|---|
-| 目標框架 | `net10.0` | 平台目標框架（`net11.0-ios`、`net11.0-macos`…） |
+| 目標框架 | `net10.0`，以 `net10.0-ios` 為目標的 iOS App 也能參考 | 平台目標框架（`net11.0-ios`、`net11.0-macos`…） |
 | 可用於 Avalonia、主控台等非 MAUI 應用程式 | ✅ | 僅限以這些目標框架建置的應用程式 |
 | 圖片 | ✅ macOS 27 或 iOS 27 以上 | ✅ |
 | iOS | ✅ | ✅ |
+| Mac Catalyst | ❌ | ✅ |
 
-已經以這些目標框架建置的應用程式可以直接用微軟的套件；本套件給一般的 `net10.0` 應用程式使用。
+已經以這些目標框架建置的應用程式可以直接用微軟的套件；本套件給一般的 `net10.0` 應用程式，以及不使用 MAUI 的 .NET 10 iOS App 使用。
 
 ## 版本
 
@@ -266,7 +268,7 @@ dotnet build Polhem.AI.Apple.slnx --configuration Release
 dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
 ```
 
-建置會自行編譯原生橋接層。在其他平台上程式庫仍可建置、測試也能執行，但無法打包。
+建置會自行編譯原生橋接層：macOS 的程式庫，以及裝置與模擬器用的 iOS framework，所以 Xcode 也需要裝好 iOS SDK。在其他平台上程式庫仍可建置、測試也能執行，但無法打包。
 
 歡迎提出 issue 與 pull request，請參考 polhem-dev 的[貢獻指南](https://github.com/polhem-dev/.github/blob/main/CONTRIBUTING.md)。
 
