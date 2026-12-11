@@ -13,7 +13,7 @@
 透過標準的 [Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) `IChatClient`
 抽象，在任何 .NET 應用程式中使用 Apple 裝置端 Foundation Models（Apple Intelligence 背後的模型）。
 
-- **隱私且免費執行。** 模型在使用者的 Mac 上執行，不需要 API 金鑰、帳號或伺服器，也沒有按 token 計費，對話內容不會離開裝置。
+- **隱私且免費執行。** 模型在使用者的 Mac、iPhone 或 iPad 上執行，不需要 API 金鑰、帳號或伺服器，也沒有按 token 計費，對話內容不會離開裝置。
 - **標準的 `IChatClient`。** 串流、工具呼叫、結構化輸出與 `ChatClientBuilder` 管線的用法和其他供應商相同，
   要在這個模型與雲端模型之間切換，只差在建立哪個 client。
 - **不需要平台專屬的目標框架。** 一般的 `net10.0` 應用程式（例如 Avalonia 或主控台程式）就能使用，不需要 MAUI，也不需要本機伺服器。
@@ -42,9 +42,9 @@ Apple 只以 Swift API 提供這個模型，所以套件附帶一個小型原生
 | | |
 |---|---|
 | .NET | .NET 10 以上 |
-| 執行模型 | Apple Silicon 上的 macOS 26 以上，已在「系統設定」開啟 Apple Intelligence，且模型已下載完成 |
-| 工具模式 `RequireAny` 或指定函式 | macOS 27 以上 |
-| 其他平台 | 套件可載入；`GetAvailability()` 回報模型無法使用的原因，請求則擲出 `AppleIntelligenceException` |
+| 執行模型 | Apple Silicon 上的 macOS 26 以上，或支援 Apple Intelligence 的 iPhone、iPad 上的 iOS 26 以上；已在「設定」開啟 Apple Intelligence，且模型已下載完成 |
+| 工具模式 `RequireAny` 或指定函式 | macOS 27 或 iOS 27 以上 |
+| 其他平台（含 Mac Catalyst） | 套件可載入；`GetAvailability()` 回報模型無法使用的原因，請求則擲出 `AppleIntelligenceException` |
 
 ## 安裝
 
@@ -125,7 +125,7 @@ JSON 在回應完成時一次送出，串流時也一樣。模型只讀 JSON Sch
 
 ### 圖片與文字檔
 
-使用者訊息可以用 `DataContent` 夾帶檔案。圖片會以圖片交給模型，需要 macOS 27 以上；模型看不到圖片時，帶圖片的請求會擲出
+使用者訊息可以用 `DataContent` 夾帶檔案。圖片會以圖片交給模型，需要 macOS 27 或 iOS 27 以上；模型看不到圖片時，帶圖片的請求會擲出
 `NotSupportedException`，所以提供附件前先問 `SupportsImages()`：
 
 ```csharp
@@ -139,7 +139,7 @@ if (client.SupportsImages())
 ```
 
 模型會自行縮小圖片，一張最多約佔 150 個 token 的 context。文字檔（`text/*` 與 `application/json`）以 UTF-8 讀取後以文字送出，
-各自包在 `<file name="…">` 元素裡；macOS 26 也能用，但會整份計入不大的 context。模型不讀其他檔案，例如 PDF。
+各自包在 `<file name="…">` 元素裡；macOS 26 與 iOS 26 也能用，但會整份計入不大的 context。模型不讀其他檔案，例如 PDF。
 
 ### 相依性注入
 
@@ -193,15 +193,15 @@ catch (AppleIntelligenceException ex) when (ex.Kind == AppleIntelligenceErrorKin
 | 文字對話，串流或一次取得 | ✅ 每次請求都帶完整對話，與其他 `IChatClient` 實作相同 |
 | system 訊息與 `ChatOptions.Instructions` | ✅ 作為模型的指示 |
 | `Temperature`、`MaxOutputTokens` | ✅ |
-| 工具（`ChatOptions.Tools` 中的 `AIFunction`） | ✅ `ChatToolMode.RequireAny` 或指定函式需要 macOS 27 以上 |
+| 工具（`ChatOptions.Tools` 中的 `AIFunction`） | ✅ `ChatToolMode.RequireAny` 或指定函式需要 macOS 27 或 iOS 27 以上 |
 | 結構化輸出（帶 schema 的 `ChatResponseFormatJson`、`GetResponseAsync<T>`） | ✅ JSON Schema 的子集 |
 | 取消 | ✅ 讓模型停止生成 |
 | 以 `GetService` 取得 `ChatClientMetadata` | ✅ 供應商 `apple`，模型 `apple-on-device` |
-| 使用者訊息中的圖片（`image/*` 的 `DataContent`） | ✅ macOS 27 以上；先問 `SupportsImages()` |
+| 使用者訊息中的圖片（`image/*` 的 `DataContent`） | ✅ macOS 27 或 iOS 27 以上；先問 `SupportsImages()` |
 | 使用者訊息中的文字檔（`text/*`、`application/json`） | ✅ 以文字送出 |
 | 其他檔案（PDF…）與以網址提供的內容（`UriContent`） | ❌ 擲出 `NotSupportedException` |
 | 不帶 schema 的 JSON 輸出、函式以外的工具 | ❌ 擲出 `NotSupportedException` |
-| iOS | ❌ 尚未支援：回報模型不可用 |
+| iOS 與 iPadOS | ✅ 用於以 `net10.0-ios` 為目標的 App |
 
 client 無法送給模型的內容會擲出 `NotSupportedException`，不會被默默丟掉。例外是 assistant 與工具訊息中的檔案，會被略過。
 
@@ -234,6 +234,10 @@ client 無法送給模型的內容會擲出 `NotSupportedException`，不會被�
 少了它，`GetAvailability()` 回報 `UnsupportedPlatform`，請求則以 `AppleIntelligenceErrorKind.Unavailable` 失敗。
 要把它包進執行檔，發佈時加上 `-p:IncludeNativeLibrariesForSelfExtract=true`。
 
+在 iOS 上，橋接層是 framework（`libPolhemAppleIntelligence.framework`），套件把裝置用的放在 `runtimes/ios/native`、
+模擬器用的放在 `runtimes/iossimulator/native`。.NET iOS SDK 會把它放進 App 的 `Frameworks` 資料夾並隨 App 一起簽署，
+所以參考套件的 App 不需要額外設定。
+
 ## 與 Microsoft.Maui.Essentials.AI 的比較
 
 微軟的 [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) 也為這個模型提供
@@ -244,8 +248,8 @@ client 無法送給模型的內容會擲出 `NotSupportedException`，不會被�
 |---|---|---|
 | 目標框架 | `net10.0` | 平台目標框架（`net11.0-ios`、`net11.0-macos`…） |
 | 可用於 Avalonia、主控台等非 MAUI 應用程式 | ✅ | 僅限以這些目標框架建置的應用程式 |
-| 圖片 | ✅ macOS 27 以上 | ✅ |
-| iOS | ❌ | ✅ |
+| 圖片 | ✅ macOS 27 或 iOS 27 以上 | ✅ |
+| iOS | ✅ | ✅ |
 
 已經以這些目標框架建置的應用程式可以直接用微軟的套件；本套件給一般的 `net10.0` 應用程式使用。
 

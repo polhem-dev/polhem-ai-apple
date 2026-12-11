@@ -8,6 +8,10 @@ under [`docs/en/changelogs/`](docs/en/changelogs/), which describe every change 
 
 ## [Unreleased]
 
+- iOS and iPadOS: the package now carries the native bridge as a framework for devices and the simulator, so an app
+  that targets `net10.0-ios` can use the model on iOS 26 or later. Requiring a tool call and pictures need iOS 27 there,
+  as they need macOS 27 on a Mac (#21).
+
 ## [0.4.1] - 2026-12-08
 
 Details: [docs/en/changelogs/0.4.1.md](docs/en/changelogs/0.4.1.md)

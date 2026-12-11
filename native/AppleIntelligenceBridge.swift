@@ -12,10 +12,11 @@
 // conversation again with their results, which the transcript carries as tool calls and tool outputs. Generation runs in a Swift task and reports through
 // callbacks, so no thread waits on it, and the task can be cancelled through the handle `pai_respond` returns.
 //
-// The library is built for an older macOS than the framework needs, with FoundationModels weakly linked, so it loads on
-// any supported macOS and reports the model as unavailable where the framework is missing.
+// The library is built for an older macOS and iOS than the framework needs, with FoundationModels weakly linked, so it
+// loads on any supported system and reports the model as unavailable where the framework is missing.
 //
-// Pictures in user turns and in the prompt become attachment segments, which the framework takes from macOS 27. Text
+// Pictures in user turns and in the prompt become attachment segments, which the framework takes from macOS 27 and
+// iOS 27. Text
 // files never reach the bridge: .NET sends them as text.
 
 import Foundation

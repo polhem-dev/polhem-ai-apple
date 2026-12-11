@@ -13,7 +13,7 @@ namespace Polhem.AI.Apple;
 /// <remarks>
 /// <para>
 /// The model runs on the device, needs no key and sends nothing over the network. It needs macOS 26 or later on Apple
-/// Silicon with Apple Intelligence turned on; call <see cref="GetAvailability"/> before offering it, since on any other
+/// Silicon, or iOS 26 or later on an iPhone or iPad that supports Apple Intelligence, with Apple Intelligence turned on; call <see cref="GetAvailability"/> before offering it, since on any other
 /// device every request fails with <see cref="AppleIntelligenceErrorKind.Unavailable"/>.
 /// </para>
 /// <para>
@@ -27,7 +27,7 @@ namespace Polhem.AI.Apple;
 /// </para>
 /// <para>
 /// User messages may carry files as <see cref="DataContent"/>. Pictures (<c>image/*</c>) go to the model as pictures,
-/// which needs macOS 27 or later (see <see cref="SupportsImages"/>). Text files (<c>text/*</c> and
+/// which needs macOS 27 or iOS 27 or later (see <see cref="SupportsImages"/>). Text files (<c>text/*</c> and
 /// <c>application/json</c>) are read as UTF-8 and sent as text, each wrapped in a <c>file</c> element that gives its
 /// name, in the place the content has in the message. The model reads no other files, so other types, and pictures
 /// given by URL (<see cref="UriContent"/>), throw <see cref="NotSupportedException"/>. Files in other messages are
@@ -37,7 +37,7 @@ namespace Polhem.AI.Apple;
 /// Functions in <see cref="ChatOptions.Tools"/> are offered to the model. A response in which the model calls them
 /// ends with a <see cref="FunctionCallContent"/> for each call and <see cref="ChatFinishReason.ToolCalls"/>, for the
 /// caller to run them, as <c>FunctionInvokingChatClient</c> does; the next request carries the results. Requiring a
-/// tool call (<see cref="ChatToolMode.RequireAny"/> or a specific function) needs macOS 27 or later.
+/// tool call (<see cref="ChatToolMode.RequireAny"/> or a specific function) needs macOS 27 or iOS 27 or later.
 /// </para>
 /// <para>
 /// A <see cref="ChatResponseFormatJson"/> with a schema makes the model answer with JSON that matches it, sent as one
@@ -84,7 +84,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
 
     /// <summary>Reports whether the model reads pictures in user messages.</summary>
     /// <remarks>
-    /// Pictures need macOS 27 or later and a model that can see them. Like <see cref="GetAvailability"/>, the answer can
+    /// Pictures need macOS 27 or iOS 27 or later and a model that can see them. Like <see cref="GetAvailability"/>, the answer can
     /// change while the application runs, so ask again rather than caching it. A request with a picture throws
     /// <see cref="NotSupportedException"/> when this is <see langword="false"/>.
     /// </remarks>
@@ -126,7 +126,7 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         if (request.HasPictures && !_bridge.SupportsImages())
         {
             throw new NotSupportedException(
-                "The on-device model reads pictures on macOS 27 or later, with a model that can see them; check SupportsImages first.");
+                "The on-device model reads pictures on macOS 27 or iOS 27 or later, with a model that can see them; check SupportsImages first.");
         }
 
         return StreamAsync(request, streaming, cancellationToken);
@@ -432,9 +432,9 @@ public sealed class AppleIntelligenceChatClient : IChatClient
         string? choice = null;
         if (options.ToolMode is RequiredChatToolMode required)
         {
-            if (!OperatingSystem.IsMacOSVersionAtLeast(27))
+            if (!OperatingSystem.IsMacOSVersionAtLeast(27) && !OperatingSystem.IsIOSVersionAtLeast(27))
             {
-                throw new NotSupportedException("Requiring the on-device model to call a tool needs macOS 27 or later.");
+                throw new NotSupportedException("Requiring the on-device model to call a tool needs macOS 27 or iOS 27 or later.");
             }
 
             choice = "required";

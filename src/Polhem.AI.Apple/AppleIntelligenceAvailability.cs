@@ -10,8 +10,8 @@ public enum AppleIntelligenceAvailability
     Available,
 
     /// <summary>
-    /// The platform cannot run the model: not macOS, not Apple Silicon, a macOS older than 26, or the native bridge is
-    /// missing.
+    /// The platform cannot run the model: not macOS or iOS, not Apple Silicon, a macOS or iOS older than 26, or the
+    /// native bridge is missing.
     /// </summary>
     UnsupportedPlatform,
 
