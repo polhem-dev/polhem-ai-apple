@@ -8,6 +8,10 @@ Polhem.AI.Apple 套件的重要變更，每個版本幾行。每個版本都連�
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+明細：[docs/zh-TW/changelogs/0.5.0.md](docs/zh-TW/changelogs/0.5.0.md)
+
 - iOS 與 iPadOS：套件現在附帶裝置與模擬器用的原生橋接層 framework，以 `net10.0-ios` 為目標的 App 可在 iOS 26 以上使用
   模型。在 iOS 上，要求呼叫工具與圖片需要 iOS 27，和 Mac 上需要 macOS 27 一樣（#21）。
 
