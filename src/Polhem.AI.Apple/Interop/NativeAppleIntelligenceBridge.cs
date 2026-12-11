@@ -7,16 +7,28 @@ namespace Polhem.AI.Apple.Interop;
 /// <summary>The bridge that calls native/AppleIntelligenceBridge.swift through <see cref="NativeMethods"/>.</summary>
 internal sealed unsafe class NativeAppleIntelligenceBridge : IAppleIntelligenceBridge
 {
+    // Runs before any member of the bridge, and so before the first native call.
+    static NativeAppleIntelligenceBridge()
+    {
+        if (IsIos)
+        {
+            NativeMethods.UseIosFramework();
+        }
+    }
+
     private NativeAppleIntelligenceBridge()
     {
     }
 
     public static NativeAppleIntelligenceBridge Instance { get; } = new();
 
-    // The library is built for Apple Silicon only, because Apple Intelligence does not run on Intel Macs. Checking
+    // `OperatingSystem.IsIOS` is also true on Mac Catalyst, for which no bridge is built.
+    private static bool IsIos => OperatingSystem.IsIOS() && !OperatingSystem.IsMacCatalyst();
+
+    // Apple Intelligence runs on Apple Silicon only, so an Intel Mac, or the iOS simulator on one, is left out. Checking
     // first also keeps other platforms from probing for a library that is not there.
     private static bool IsSupportedPlatform =>
-        OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+        (OperatingSystem.IsMacOS() || IsIos) && RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
     public BridgeAvailability GetAvailability()
     {
@@ -74,7 +86,7 @@ internal sealed unsafe class NativeAppleIntelligenceBridge : IAppleIntelligenceB
         var operation = new NativeOperation(onText, onDone);
         if (!IsSupportedPlatform)
         {
-            operation.Complete(BridgeStatus.Unavailable, "Apple Intelligence runs only on macOS on Apple Silicon.");
+            operation.Complete(BridgeStatus.Unavailable, "Apple Intelligence runs only on macOS and iOS on Apple Silicon.");
             return operation;
         }
 

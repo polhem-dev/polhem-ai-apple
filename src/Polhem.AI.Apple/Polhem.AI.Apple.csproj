@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>A Microsoft.Extensions.AI IChatClient for Apple's on-device Foundation Models (Apple Intelligence), called through a small native bridge. macOS 26 or later on Apple Silicon; reports the model as unavailable elsewhere.</Description>
+    <Description>A Microsoft.Extensions.AI IChatClient for Apple's on-device Foundation Models (Apple Intelligence), called through a small native bridge. macOS 26 or later on Apple Silicon, or iOS 26 or later; reports the model as unavailable elsewhere.</Description>
     <IsAotCompatible>true</IsAotCompatible>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -18,23 +18,27 @@
 
   <!--
     The native bridge. native/build.sh builds it from the Swift files in native/ into obj/native, on macOS only,
-    whenever a source is newer than the library. Elsewhere there is no library, the package reports the model
-    as unavailable, and packing fails.
+    whenever a source is newer than what it built: a dynamic library for macOS and a framework each for iOS devices and
+    the iOS simulator. Elsewhere there is none of them, the package reports the model as unavailable, and packing fails.
 
-    The package carries it under runtimes/osx-arm64/native, where .NET finds it for an application that references the
-    package. A project that references this project instead gets a copy next to its assembly.
+    The package carries the library under runtimes/osx-arm64/native, where .NET finds it for an application that
+    references the package, and the frameworks under runtimes/ios/native and runtimes/iossimulator/native, which the
+    .NET iOS SDK embeds in the app. A project that references this project instead gets a copy of the macOS library
+    next to its assembly.
   -->
   <PropertyGroup>
     <_PaiNativeSource>$(MSBuildThisFileDirectory)../../native/AppleIntelligenceBridge.swift;$(MSBuildThisFileDirectory)../../native/StreamedText.swift</_PaiNativeSource>
     <_PaiNativeDirectory>$(MSBuildThisFileDirectory)obj/native</_PaiNativeDirectory>
     <_PaiNativeLibrary>$(_PaiNativeDirectory)/libPolhemAppleIntelligence.dylib</_PaiNativeLibrary>
+    <_PaiIosFramework>$(_PaiNativeDirectory)/ios/libPolhemAppleIntelligence.framework</_PaiIosFramework>
+    <_PaiIosSimulatorFramework>$(_PaiNativeDirectory)/iossimulator/libPolhemAppleIntelligence.framework</_PaiIosSimulatorFramework>
   </PropertyGroup>
 
   <Target Name="PaiBuildNative"
           BeforeTargets="AssignTargetPaths"
           Condition="$([MSBuild]::IsOSPlatform('OSX'))"
           Inputs="$(_PaiNativeSource);$(MSBuildThisFileDirectory)../../native/build.sh"
-          Outputs="$(_PaiNativeLibrary)">
+          Outputs="$(_PaiNativeLibrary);$(_PaiIosFramework)/libPolhemAppleIntelligence;$(_PaiIosSimulatorFramework)/libPolhemAppleIntelligence">
     <Exec Command="&quot;$(MSBuildThisFileDirectory)../../native/build.sh&quot; &quot;$(_PaiNativeDirectory)&quot;" />
   </Target>
 
@@ -44,12 +48,16 @@
       <None Include="$(_PaiNativeLibrary)" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
       <None Include="$(_PaiNativeLibrary)" Link="libPolhemAppleIntelligence.dylib" CopyToOutputDirectory="PreserveNewest" Pack="false" />
     </ItemGroup>
+    <ItemGroup>
+      <None Include="$(_PaiIosFramework)/**" Pack="true" PackagePath="runtimes/ios/native/libPolhemAppleIntelligence.framework/%(RecursiveDir)" />
+      <None Include="$(_PaiIosSimulatorFramework)/**" Pack="true" PackagePath="runtimes/iossimulator/native/libPolhemAppleIntelligence.framework/%(RecursiveDir)" />
+    </ItemGroup>
   </Target>
 
   <Target Name="PaiRequireNativeForPack" BeforeTargets="GenerateNuspec">
     <Error Code="PAI9002"
-           Condition="!Exists('$(_PaiNativeLibrary)')"
-           Text="The native bridge $(_PaiNativeLibrary) is missing, so the package would not work on macOS. Pack on macOS with Xcode 27 or later, which builds it." />
+           Condition="!Exists('$(_PaiNativeLibrary)') Or !Exists('$(_PaiIosFramework)/libPolhemAppleIntelligence') Or !Exists('$(_PaiIosSimulatorFramework)/libPolhemAppleIntelligence')"
+           Text="The native bridge in $(_PaiNativeDirectory) is missing or incomplete, so the package would not work on macOS or iOS. Pack on macOS with Xcode 27 or later, which builds it." />
   </Target>
 
 </Project>

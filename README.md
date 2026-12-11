@@ -14,7 +14,7 @@ Use Apple's on-device Foundation Models, the model behind Apple Intelligence, fr
 standard [Microsoft.Extensions.AI](https://learn.microsoft.com/dotnet/ai/microsoft-extensions-ai) `IChatClient`
 abstraction.
 
-- **Private and free to run.** The model runs on the user's Mac. There is no API key, no account, no server and no
+- **Private and free to run.** The model runs on the user's Mac, iPhone or iPad. There is no API key, no account, no server and no
   per-token cost, and the conversation never leaves the device.
 - **A standard `IChatClient`.** Streaming, tool calling, structured output and the `ChatClientBuilder` pipeline work as
   they do with any other provider, so switching between this model and a cloud model is a matter of which client you
@@ -47,9 +47,9 @@ Apple publishes the model only as a Swift API. The package carries a small nativ
 | | |
 |---|---|
 | .NET | .NET 10 or later |
-| To run the model | macOS 26 or later on Apple Silicon, with Apple Intelligence turned on in System Settings and its model downloaded |
-| Tool choice `RequireAny` or a specific function | macOS 27 or later |
-| Other platforms | The package loads; `GetAvailability()` reports why the model cannot be used, and requests fail with `AppleIntelligenceException` |
+| To run the model | macOS 26 or later on Apple Silicon, or iOS 26 or later on an iPhone or iPad that supports Apple Intelligence, with Apple Intelligence turned on in Settings and its model downloaded |
+| Tool choice `RequireAny` or a specific function | macOS 27 or iOS 27 or later |
+| Other platforms, including Mac Catalyst | The package loads; `GetAvailability()` reports why the model cannot be used, and requests fail with `AppleIntelligenceException` |
 
 ## Installation
 
@@ -136,7 +136,7 @@ Schema; see [JSON Schema support](#json-schema-support).
 
 ### Pictures and text files
 
-A user message can carry files as `DataContent`. Pictures go to the model as pictures, which needs macOS 27 or later;
+A user message can carry files as `DataContent`. Pictures go to the model as pictures, which needs macOS 27 or iOS 27 or later;
 ask `SupportsImages()` before offering them, since a request with a picture throws `NotSupportedException` where the
 model cannot see:
 
@@ -151,7 +151,7 @@ if (client.SupportsImages())
 ```
 
 The model scales pictures down itself, so one costs at most about 150 tokens of its context. Text files (`text/*` and
-`application/json`) are read as UTF-8 and sent as text, each in a `<file name="…">` element; they work on macOS 26 too,
+`application/json`) are read as UTF-8 and sent as text, each in a `<file name="…">` element; they work on macOS 26 and iOS 26 too,
 but count against the small context in full. The model reads no other files, such as PDF.
 
 ### Dependency injection
@@ -210,15 +210,15 @@ response in that case.
 | Text conversations, streamed or whole | ✅ Each request carries the whole conversation, as with other `IChatClient` implementations |
 | System messages and `ChatOptions.Instructions` | ✅ Become the model's instructions |
 | `Temperature`, `MaxOutputTokens` | ✅ |
-| Tools (`AIFunction` in `ChatOptions.Tools`) | ✅ `ChatToolMode.RequireAny` or a specific function needs macOS 27 or later |
+| Tools (`AIFunction` in `ChatOptions.Tools`) | ✅ `ChatToolMode.RequireAny` or a specific function needs macOS 27 or iOS 27 or later |
 | Structured output (`ChatResponseFormatJson` with a schema, `GetResponseAsync<T>`) | ✅ A subset of JSON Schema |
 | Cancellation | ✅ Stops the model |
 | `ChatClientMetadata` through `GetService` | ✅ Provider `apple`, model `apple-on-device` |
-| Pictures in user messages (`DataContent` with `image/*`) | ✅ macOS 27 or later; ask `SupportsImages()` |
+| Pictures in user messages (`DataContent` with `image/*`) | ✅ macOS 27 or iOS 27 or later; ask `SupportsImages()` |
 | Text files in user messages (`text/*`, `application/json`) | ✅ Sent as text |
 | Other files (PDF, …) and content by URL (`UriContent`) | ❌ Throws `NotSupportedException` |
 | JSON output without a schema, tools other than functions | ❌ Throws `NotSupportedException` |
-| iOS | ❌ Not yet: the model is reported as unavailable |
+| iOS and iPadOS | ✅ In an app that targets `net10.0-ios` |
 
 Content the client cannot send to the model throws `NotSupportedException` rather than being dropped silently. The
 exception is files in assistant and tool messages, which are left out.
@@ -260,6 +260,10 @@ example in the `Contents/MacOS` folder of an `.app` bundle. Without it, `GetAvai
 `UnsupportedPlatform` and requests fail with `AppleIntelligenceErrorKind.Unavailable`. To embed it in the executable instead, publish with
 `-p:IncludeNativeLibrariesForSelfExtract=true`.
 
+On iOS the bridge is a framework, `libPolhemAppleIntelligence.framework`, which the package carries under
+`runtimes/ios/native` for devices and `runtimes/iossimulator/native` for the simulator. The .NET iOS SDK embeds it in
+the app's `Frameworks` folder and signs it with the app, so an app that references the package needs no setup.
+
 ## Compared with Microsoft.Maui.Essentials.AI
 
 Microsoft's [Microsoft.Maui.Essentials.AI](https://learn.microsoft.com/dotnet/maui/ai/chat/apple) also provides an
@@ -271,8 +275,8 @@ preview.
 |---|---|---|
 | Target framework | `net10.0` | Platform target frameworks (`net11.0-ios`, `net11.0-macos`, …) |
 | Works in Avalonia, console and other non-MAUI apps | ✅ | Only in apps that target those frameworks |
-| Images | ✅ macOS 27 or later | ✅ |
-| iOS | ❌ | ✅ |
+| Images | ✅ macOS 27 or iOS 27 or later | ✅ |
+| iOS | ✅ | ✅ |
 
 An application that already targets those frameworks can use Microsoft's package; this one is for plain `net10.0`
 applications.

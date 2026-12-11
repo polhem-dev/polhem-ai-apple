@@ -7,9 +7,25 @@ namespace Polhem.AI.Apple.Interop;
 /// </summary>
 internal static unsafe partial class NativeMethods
 {
-    // Resolved as libPolhemAppleIntelligence.dylib: under runtimes/osx-arm64/native for a package reference, or next
-    // to the assembly for a project reference.
+    // On macOS, resolved as libPolhemAppleIntelligence.dylib: under runtimes/osx-arm64/native for a package reference,
+    // or next to the assembly for a project reference. On iOS, see UseIosFramework.
     private const string LibraryName = "PolhemAppleIntelligence";
+
+    // The .NET iOS SDK puts the frameworks under runtimes/ios/native and runtimes/iossimulator/native into the app's
+    // Frameworks folder, which is on the app's run path but not among the places .NET probes for a library name.
+    private const string IosFramework = "@rpath/libPolhemAppleIntelligence.framework/libPolhemAppleIntelligence";
+
+    /// <summary>
+    /// Loads the imports from the bridge's framework, for iOS. Call it before the first import is used; a static
+    /// constructor of this class would not do, because calling an import does not run it.
+    /// </summary>
+    internal static void UseIosFramework()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(NativeMethods).Assembly, (name, _, _) =>
+            string.Equals(name, LibraryName, StringComparison.Ordinal) && NativeLibrary.TryLoad(IosFramework, out var handle)
+                ? handle
+                : 0);
+    }
 
     [LibraryImport(LibraryName, EntryPoint = "pai_availability")]
     internal static partial int Availability();

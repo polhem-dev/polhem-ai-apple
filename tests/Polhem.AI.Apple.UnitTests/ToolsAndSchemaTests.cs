@@ -39,12 +39,12 @@ public class ToolsAndSchemaTests
         Assert.Null(request.Tools);
     }
 
-    [Fact(DisplayName = "Requiring a call needs macOS 27; a required function is offered alone")]
+    [Fact(DisplayName = "Requiring a call needs macOS 27 or iOS 27; a required function is offered alone")]
     public void ToolModeRequired()
     {
         var any = new ChatOptions { Tools = [s_weather, s_time], ToolMode = ChatToolMode.RequireAny };
         var one = new ChatOptions { Tools = [s_weather, s_time], ToolMode = ChatToolMode.RequireSpecific("get_time") };
-        if (!OperatingSystem.IsMacOSVersionAtLeast(27))
+        if (!OperatingSystem.IsMacOSVersionAtLeast(27) && !OperatingSystem.IsIOSVersionAtLeast(27))
         {
             Assert.Throws<NotSupportedException>(() => AppleIntelligenceChatClient.CreateRequest([new(ChatRole.User, "Hi")], any));
             return;
