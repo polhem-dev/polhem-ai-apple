@@ -34,7 +34,8 @@ dotnet build Polhem.AI.Apple.slnx --configuration Release
 dotnet test Polhem.AI.Apple.slnx --configuration Release --no-build
 # The parts of the native bridge that run without the model
 native/test.sh
-./check-md-links.sh
+# Relative links of the documents, with a clone of polhem-dev/.github next to this repository
+../.github/actions/check-md-links/check-md-links.sh
 ```
 
 ## Workflow
